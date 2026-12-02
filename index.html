@@ -33,6 +33,7 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
 .account-tile{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--account);border-radius:11px;color:var(--text);padding:11px 13px;text-align:left;min-width:0}.account-tile:hover{border-color:var(--account)}.account-tile strong{display:block;overflow-wrap:anywhere;font-size:15px}.account-tile small{display:block;color:var(--muted);margin-top:5px;font-size:13px}
 .account-intro{border-left:3px solid var(--account);padding-left:14px}.account-intro .handle{display:block;color:var(--account);font-weight:650;margin-bottom:6px}.nav-label{display:block}@media(max-width:800px){nav .account{width:auto}.account-add{width:auto;margin:8px 0 0}.nav-label{display:none}}
 .site-links{display:flex;flex-wrap:wrap;gap:12px;padding:8px 0}.site-links a{color:var(--muted);font-size:13px;text-underline-offset:3px}
+.sync-profiles{list-style:none;padding:0;margin:16px 0}.sync-profiles li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}.sync-profiles .sub{text-align:right}.sync-help a{color:var(--purple)}
 </style>
 </head>
 <body>
@@ -83,16 +84,18 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
 </dialog>
 <dialog id="sync-dialog">
   <form id="sync-form">
-    <h2>Synchronisation TikTok</h2><p>Connecte ton serveur de relevés pour autoriser chacun de tes comptes sur TikTok et recevoir les relevés programmés.</p>
-    <div class="fields">
-      <label>URL de la fonction Supabase <input name="endpoint" type="url" autocomplete="off" placeholder="https://projet.supabase.co/functions/v1/tiktok-sync" required></label>
+    <h2>Synchronisation TikTok</h2><p>Autorise chaque compte une fois sur TikTok. Les relevés suivants sont collectés automatiquement.</p>
+    <div class="fields" id="sync-secret-field">
       <label>Clé de synchronisation <input name="secret" type="password" minlength="32" autocomplete="off" required></label>
     </div>
-    <p id="sync-status" role="status">Serveur à configurer.</p>
+    <p class="sync-help" id="sync-key-help">Ta clé est dans <a href="https://supabase.com/dashboard/project/zmfzabvksguzbejyftey/integrations/vault/secrets" target="_blank" rel="noopener">Supabase Vault</a>, sous `studio_sync_key`.</p>
+    <ul class="sync-profiles" id="sync-profiles" aria-label="État des comptes"></ul>
+    <p id="sync-status" role="status"></p>
     <label for="sync-account">Compte TikTok à autoriser</label>
     <select class="select" id="sync-account"></select>
+    <p id="sync-expected"></p>
     <div class="dialog-actions">
-      <button type="button" class="btn" data-close>Fermer</button><button class="btn" id="sync-connect" type="submit" value="connect">Autoriser sur TikTok</button><button class="btn primary" id="sync-refresh" type="submit" value="refresh">Récupérer les relevés</button>
+      <button type="button" class="btn" data-close>Fermer</button><button class="btn" id="sync-refresh" type="submit" value="refresh">Actualiser les relevés</button><button class="btn primary" id="sync-connect" type="submit" value="connect">Autoriser sur TikTok</button>
     </div>
   </form>
 </dialog>
@@ -135,6 +138,6 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
   </form>
 </dialog>
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

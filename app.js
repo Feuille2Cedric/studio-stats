@@ -81,9 +81,9 @@ function profileFor(name) {
   return profiles.find(profile => profile.name === name);
 }
 
-function accountLabel(name) {
+function accountLabel(name, prefix = '') {
   const {color} = profileFor(name) || defaults[0];
-  return '<span class="account-mark" style="--account:' + color + '"><i class="account-dot" aria-hidden="true"></i>' + esc(name) + '</span>';
+  return '<span class="account-mark" style="--account:' + color + '"><i class="account-dot" aria-hidden="true"></i>' + esc(prefix + name) + '</span>';
 }
 
 function save(rows, mode = 'real', preserve = true, extraProfiles = []) {
@@ -528,27 +528,63 @@ $('template').addEventListener('click', () => download([], 'studio-stats-modele.
 $('export').addEventListener('click', () => download([...saved].sort(byDate), 'studio-stats-releves.csv'));
 
 const syncSessionKey = 'studio-tiktok-sync-session';
+const syncEndpoint = 'https://zmfzabvksguzbejyftey.supabase.co/functions/v1/tiktok-sync';
 const syncForm = $('sync-form');
 const syncStatus = $('sync-status');
+let syncAccounts = null;
+let syncDates = new Map();
+let syncBusy = false;
 let syncSession;
 try { syncSession = JSON.parse(sessionStorage.getItem(syncSessionKey) || 'null'); } catch { syncSession = null; }
 
-function syncSettings(endpoint, secret) {
-  const url = new URL(endpoint.trim());
-  if (url.protocol !== 'https:' || !/^[a-z0-9-]+\.supabase\.co$/.test(url.hostname) || url.port || url.username || url.password ||
-      url.pathname.replace(/\/$/,'') !== '/functions/v1/tiktok-sync' || url.search || url.hash) {
-    throw new Error('Utilise l’URL HTTPS de ta fonction tiktok-sync sur Supabase.');
-  }
-  if (secret.length < 32) throw new Error('Utilise la clé de synchronisation définie sur ton serveur.');
-  return { endpoint:url.href.replace(/\/$/,''), secret };
+function chooseSyncAccount(preferred) {
+  const select = $('sync-account');
+  select.innerHTML = profiles.map(({name}) => option(name,'@' + name)).join('');
+  const unconnected = profiles.find(profile => !syncAccounts?.has(profile.name.toLowerCase()));
+  select.value = profileFor(preferred)?.name || unconnected?.name || defaults[0].name;
+  updateSyncAccount();
+}
+
+function updateSyncAccount() {
+  const name = $('sync-account').value;
+  const attached = syncAccounts?.has(name.toLowerCase());
+  $('sync-connect').textContent = attached ? 'Réautoriser @' + name : 'Autoriser @' + name;
+  $('sync-expected').textContent = 'Sur TikTok, vérifie que le compte affiché est @' + name + '.';
+}
+
+function renderSyncProfiles() {
+  $('sync-profiles').innerHTML = profiles.map(({name}) => {
+    const handle = name.toLowerCase();
+    const entry = syncAccounts?.get(handle);
+    const date = syncDates.get(handle);
+    const status = syncAccounts === null ? 'À vérifier' : !entry ? 'Autorisation requise' : entry.last_error ||
+      (date ? 'Dernier relevé le ' + fullDate.format(new Date(date)) : 'Autorisé · relevé en attente');
+    return '<li>' + accountLabel(name, '@') + '<span class="sub">' + esc(status) + '</span></li>';
+  }).join('');
+}
+
+function saveSyncSession(session) {
+  sessionStorage.setItem(syncSessionKey, JSON.stringify(session));
+  syncSession = session;
+  syncForm.elements.secret.value = '';
+  syncForm.elements.secret.required = false;
+  $('sync-secret-field').hidden = $('sync-key-help').hidden = true;
 }
 
 async function syncRequest(session, path, body) {
   const headers = { Authorization:'Bearer ' + session.secret };
   if (body) headers['Content-Type'] = 'application/json';
-  const response = await fetch(session.endpoint + path, { method:body ? 'POST' : 'GET', headers, body:body ? JSON.stringify(body) : undefined });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'Serveur de relevés indisponible.');
+  const response = await fetch(syncEndpoint + path, { method:body ? 'POST' : 'GET', headers, body:body ? JSON.stringify(body) : undefined });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) {
+    if (response.status === 401) {
+      syncSession = null;
+      sessionStorage.removeItem(syncSessionKey);
+      syncForm.elements.secret.required = true;
+      $('sync-secret-field').hidden = $('sync-key-help').hidden = false;
+    }
+    throw new Error(result?.error || 'Serveur de relevés indisponible.');
+  }
   return result;
 }
 
@@ -566,8 +602,15 @@ async function refreshSync(session, first = false) {
   try {
     const rows = data.rows.map(row => validated(row));
     if (rows.length || newProfiles.length) save(rows, 'real', true, newProfiles);
-    const names = data.accounts.map(({username,last_error}) => '@' + username + (last_error ? ' (' + last_error + ')' : ''));
-    syncStatus.textContent = names.length ? names.join(' · ') + ' · ' + number(rows.length) + ' lignes reçues.' : 'Aucun compte autorisé sur ce serveur.';
+    syncAccounts = new Map(data.accounts.map(entry => [entry.username.toLowerCase(), entry]));
+    syncDates = new Map();
+    for (const row of rows) {
+      const handle = row.compte.toLowerCase();
+      if (row.date > (syncDates.get(handle) || '')) syncDates.set(handle, row.date);
+    }
+    renderSyncProfiles();
+    chooseSyncAccount();
+    syncStatus.textContent = rows.length ? 'Relevés actualisés.' : syncAccounts.size ? 'Les premiers relevés sont en attente.' : 'Sélectionne un compte pour commencer.';
   } catch (error) {
     loadProfiles(local());
     throw error;
@@ -575,34 +618,41 @@ async function refreshSync(session, first = false) {
 }
 
 $('sync-open').addEventListener('click', () => {
-  syncForm.elements.endpoint.value = syncSession?.endpoint || localStorage.getItem('studio-tiktok-sync-endpoint') || '';
-  syncForm.elements.secret.value = syncSession?.secret || '';
-  $('sync-account').innerHTML = profiles.map(({name}) => option(name,name)).join('');
-  $('sync-account').value = account || defaults[0].name;
-  $('sync-dialog').showModal();
+  syncForm.elements.secret.required = !syncSession;
+  $('sync-secret-field').hidden = $('sync-key-help').hidden = Boolean(syncSession);
+  renderSyncProfiles();
+  chooseSyncAccount(syncSession?.pending || account);
+  if (!$('sync-dialog').open) $('sync-dialog').showModal();
 });
+$('sync-account').addEventListener('change', updateSyncAccount);
 syncForm.addEventListener('submit', async event => {
   event.preventDefault();
+  if (syncBusy) return;
   const connect = event.submitter?.value === 'connect';
+  syncBusy = true;
   $('sync-connect').disabled = $('sync-refresh').disabled = true;
   syncStatus.textContent = 'Connexion au serveur…';
   try {
-    const session = syncSettings(syncForm.elements.endpoint.value, syncForm.elements.secret.value);
+    const secret = syncSession?.secret || syncForm.elements.secret.value.trim();
+    if (secret.length < 32) throw new Error('Saisis la clé de synchronisation de Studio Stats.');
+    const session = { secret };
     if (connect) {
-      const {authorize} = await syncRequest(session, '/connect', { username:$('sync-account').value });
+      const username = $('sync-account').value;
+      const {authorize} = await syncRequest(session, '/connect', { username });
       const url = new URL(authorize);
       if (url.origin !== 'https://www.tiktok.com' || url.pathname !== '/v2/auth/authorize/') throw new Error('Adresse d’autorisation TikTok inattendue.');
-      sessionStorage.setItem(syncSessionKey, JSON.stringify(session));
-      localStorage.setItem('studio-tiktok-sync-endpoint', session.endpoint);
+      url.searchParams.set('disable_auto_auth','1');
+      saveSyncSession({ ...session, pending:username });
       location.assign(url.href);
     } else {
-      await refreshSync(session);
-      sessionStorage.setItem(syncSessionKey, JSON.stringify(session));
-      localStorage.setItem('studio-tiktok-sync-endpoint', session.endpoint);
-      syncSession = session;
+      await refreshSync(session, true);
+      saveSyncSession(session);
     }
   } catch (error) { syncStatus.textContent = error.message; }
-  finally { $('sync-connect').disabled = $('sync-refresh').disabled = false; }
+  finally {
+    syncBusy = false;
+    $('sync-connect').disabled = $('sync-refresh').disabled = false;
+  }
 });
 
 const resultUrl = new URL(location.href);
@@ -618,9 +668,14 @@ if (tiktokResult && tiktokResult !== 'ok') {
     'en-cours':'Un relevé est en cours. Réessaie dans quelques minutes.',
   })[tiktokResult] || 'La connexion TikTok n’a pas abouti.';
   $('sync-open').click();
-} else if (syncSession) {
-  if (tiktokResult === 'ok') $('sync-open').click();
-  refreshSync(syncSession, tiktokResult === 'ok').catch(error => { syncStatus.textContent = error.message; });
+} else {
+  if (tiktokResult === 'ok' || resultUrl.hash === '#synchronisation') $('sync-open').click();
+  if (syncSession) {
+    const first = tiktokResult === 'ok';
+    const session = { secret:syncSession.secret };
+    if (first) syncStatus.textContent = 'Autorisation reçue. Premier relevé en cours…';
+    refreshSync(session, first).then(() => saveSyncSession(session)).catch(error => { syncStatus.textContent = error.message; });
+  }
 }
 $('chart').addEventListener('pointermove', event => {
   if (!targets.length || event.pointerType === 'touch') return;
