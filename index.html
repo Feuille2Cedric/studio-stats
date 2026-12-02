@@ -26,13 +26,18 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
 @media(max-width:1100px){.layout{grid-template-columns:211px minmax(0,1fr)}aside{padding-inline:13px}.topbar,main{padding-inline:21px}}
 @media(max-width:800px){.layout{display:block}aside{padding:13px 15px;gap:12px;border-right:0;border-bottom:1px solid var(--line)}.nav-label,.local{display:none}nav{display:flex;flex-wrap:wrap;gap:4px}.account{padding:5px 7px;min-height:37px}.topbar{height:auto;min-height:53px;padding:8px 15px}main{padding:20px 15px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:470px){.topbar>div:first-child{display:none}.topbar{justify-content:flex-end}.intro{display:grid;align-items:start}.ranges{justify-self:start}.banner{align-items:flex-start}.banner button{white-space:normal;text-align:right}.chart-panel,.table-panel{padding-inline:12px}.card{padding:11px}.plot canvas{height:200px}}
+.account{width:100%;min-width:0}.account span:last-child{overflow:hidden;text-overflow:ellipsis}.account-add{width:100%;margin-top:10px;background:transparent;color:var(--muted)}
+.account-mark{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}.account-dot{width:8px;height:8px;border-radius:50%;background:var(--account);display:inline-block;flex:none}
+.account-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px;margin-bottom:16px}
+.account-tile{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--account);border-radius:11px;color:var(--text);padding:11px 13px;text-align:left;min-width:0}.account-tile:hover{border-color:var(--account)}.account-tile strong{display:block;overflow-wrap:anywhere;font-size:15px}.account-tile small{display:block;color:var(--muted);margin-top:5px;font-size:13px}
+.account-intro{border-left:3px solid var(--account);padding-left:14px}.account-intro .handle{display:block;color:var(--account);font-weight:650;margin-bottom:6px}.nav-label{display:block}@media(max-width:800px){nav .account{width:auto}.account-add{width:auto;margin:8px 0 0}.nav-label{display:none}}
 </style>
 </head>
 <body>
 <div class="layout">
   <aside>
     <div class="brand"><div class="brand-icon" aria-hidden="true">▥</div><div><strong>Studio Stats</strong><small>Suivi TikTok</small></div></div>
-    <div><p class="nav-label">Comptes</p><nav aria-label="Comptes TikTok" id="accounts"></nav></div>
+    <div><p class="nav-label">Comptes</p><nav aria-label="Comptes TikTok" id="accounts"></nav><button class="btn account-add" id="add-account">+ Ajouter un compte</button></div>
     <div class="local"><strong>Stockage local</strong>Les relevés restent dans ce navigateur.</div>
   </aside>
   <div class="workspace">
@@ -40,8 +45,9 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
       <button class="btn" id="import">Importer un CSV</button><button class="btn primary" id="add">+ Nouveau relevé</button>
     </div></header>
     <main>
-      <div class="intro"><div><h1 id="page-title"></h1><p id="subtitle"></p></div><div class="ranges" id="ranges" role="group" aria-label="Période"></div></div>
+      <div class="intro"><div id="account-intro"><span class="handle" id="profile-handle" hidden></span><h1 id="page-title"></h1><p id="subtitle"></p></div><div class="ranges" id="ranges" role="group" aria-label="Période"></div></div>
       <div class="banner" id="demo-banner"><span id="demo-message"></span><button id="demo-toggle"></button></div>
+      <section id="account-strip" class="account-strip" aria-label="Aperçu par compte"></section>
       <section class="stats" id="stats" aria-label="Indicateurs"></section>
       <section class="panel chart-panel" aria-labelledby="chart-title">
         <div class="panel-head"><div><h2 id="chart-title">Évolution des performances</h2><p id="chart-note"></p></div><select class="select" id="chart-metric" aria-label="Indicateur du graphique"></select></div>
@@ -63,6 +69,15 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
     </main>
   </div>
 </div>
+<dialog id="account-dialog">
+  <form id="account-form">
+    <h2>Ajouter un compte TikTok</h2><p>Utilise le nom d’utilisateur affiché sur son profil. Il servira à classer les relevés et les vidéos.</p>
+    <div class="fields"><label>Nom d’utilisateur <input name="handle" placeholder="@moncompte" maxlength="25" autocomplete="off" required></label>
+    <label>Couleur <select name="color" id="account-color"></select></label></div>
+    <p class="error" id="account-error" role="alert" hidden></p>
+    <div class="dialog-actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary">Ajouter</button></div>
+  </form>
+</dialog>
 <dialog id="entry">
   <form id="entry-form">
     <h2 id="entry-title">Nouveau relevé</h2><p>Saisis les totaux affichés dans ton plan ou dans TikTok Studio au moment du relevé. Laisse vide un chiffre inconnu.</p>

@@ -1,6 +1,9 @@
 const $ = id => document.getElementById(id);
-const accounts = ['Feuille2Cedric', 'Histoire2Cinema'];
-const colors = ['#ac98ff', '#60e0b0'];
+const defaults = [{ name:'Feuille2Cedric', color:'#ac98ff', initials:'FC' }, { name:'Histoire2Cinema', color:'#60e0b0', initials:'HC' }];
+const palette = [['Violet','#ac98ff'],['Vert','#60e0b0'],['Or','#f9d38c'],['Bleu','#92b7ff'],['Rose','#ffadce'],['Corail','#ffb19a']];
+const cleanHandle = value => String(value ?? '').trim().replace(/^@/,'');
+const validHandle = value => /^[a-z0-9_][a-z0-9._]{0,23}$/i.test(value) && !value.endsWith('.');
+let profiles = [...defaults];
 const labels = { vues: 'Vues', abonnes: 'Abonnés', jaime: 'J’aime', videos: 'Vidéos', gain24h: 'Vues en 24 h', partages: 'Partages', commentaires: 'Commentaires', favoris: 'Favoris', engagement: 'Engagement' };
 const totals = ['vues', 'abonnes', 'jaime', 'videos', 'gain24h', 'partages'];
 const videoFields = ['vues', 'gain24h', 'jaime', 'commentaires', 'partages', 'favoris'];
@@ -24,6 +27,7 @@ try {
   const data = local();
   saved = Array.isArray(data?.rows) ? data.rows : [];
   preference = data?.mode;
+  loadProfiles(data);
 } catch {
   saved = [];
   storageError = 'Le stockage de ce navigateur est indisponible.';
@@ -39,7 +43,7 @@ let currentVideo;
 
 const demoRows = [];
 const demoNames = [['Le film en quatre images #1', 'Le film en quatre images #2', 'Le quiz de minuit'], ['Les secrets d’un tournage', 'Une cascade inattendue', 'Le décor impossible']];
-accounts.forEach((compte, i) => {
+defaults.forEach(({ name:compte }, i) => {
   let vues = [18000, 3800][i], jaime = [1000, 220][i], abonnes = [470, 95][i];
   for (let d = 89; d >= 0; d--) {
     const date = iso(Date.parse(today()) - d * day);
@@ -63,14 +67,39 @@ function message(text) {
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, 5500);
 }
 
-function save(rows, mode = 'real', preserve = true) {
-  const current = new Map((local()?.rows || []).map(row => [key(row), row]));
+function loadProfiles(data) {
+  const entries = Array.isArray(data?.profiles) ? data.profiles : [];
+  profiles = [...defaults];
+  for (const entry of entries) {
+    if (!validHandle(entry?.name) || profiles.some(profile => profile.name.toLowerCase() === entry.name.toLowerCase())) continue;
+    const color = palette.some(([,hex]) => hex === entry.color) ? entry.color : palette[profiles.length % palette.length][1];
+    profiles.push({ name:entry.name, color, initials:entry.name.slice(0,2).toUpperCase() });
+  }
+}
+
+function profileFor(name) {
+  return profiles.find(profile => profile.name === name);
+}
+
+function accountLabel(name) {
+  const {color} = profileFor(name) || defaults[0];
+  return '<span class="account-mark" style="--account:' + color + '"><i class="account-dot" aria-hidden="true"></i>' + esc(name) + '</span>';
+}
+
+function save(rows, mode = 'real', preserve = true, extraProfile) {
+  const state = local();
+  const current = new Map((state?.rows || []).map(row => [key(row), row]));
+  loadProfiles(state);
+  if (extraProfile) {
+    if (profiles.some(profile => profile.name.toLowerCase() === extraProfile.name.toLowerCase())) throw new Error('Ce compte est déjà suivi.');
+    profiles.push(extraProfile);
+  }
   for (const row of rows) {
     const id = key(row);
     current.set(id, preserve ? { ...current.get(id), ...row } : row);
   }
   const updated = [...current.values()];
-  localStorage.setItem(storeKey, JSON.stringify({ rows:updated, mode }));
+  localStorage.setItem(storeKey, JSON.stringify({ rows:updated, mode, profiles:profiles.slice(defaults.length) }));
   saved = updated;
   demo = mode === 'demo';
   render();
@@ -92,7 +121,7 @@ function latest(group, field, until) {
 }
 
 function statistics(rows, { first, last }) {
-  const active = account ? [account] : accounts;
+  const active = account ? [account] : profiles.map(profile => profile.name);
   const groups = active.map(name => rows.filter(row => row.compte === name && row.type === 'compte'));
   const before = iso(Date.parse(first) - day);
   const cards = [['vues','▥',''], ['abonnes','♙','green'], ['jaime','♡','orange'], ['videos','▷','blue']];
@@ -120,7 +149,7 @@ function renderHistory(rows, { first, last }) {
   $('history-note').textContent = list.length ? number(list.length) + ' relevé' + (list.length > 1 ? 's' : '') + ' sur la période' : 'Les relevés des comptes apparaîtront ici.';
   $('edit-head').textContent = demo ? '' : 'Action';
   $('rows').innerHTML = list.slice(0, historyLimit).map(row =>
-    '<tr><td>' + row.compte + '</td><td>' + fullDate.format(new Date(row.date)) + '</td>' +
+    '<tr><td>' + accountLabel(row.compte) + '</td><td>' + fullDate.format(new Date(row.date)) + '</td>' +
     ['abonnes','vues','jaime','videos','gain24h','partages'].map(field => '<td class="num">' + number(row[field]) + '</td>').join('') +
     '<td>' + editButton(row, 'Modifier') + '</td></tr>').join('') ||
     '<tr><td colspan="9">Aucun relevé sur cette période.</td></tr>';
@@ -156,7 +185,7 @@ function renderVideos(rows) {
       return '<td class="num">' + display + bar + '</td>';
     }).join('');
     const history = demo ? '' : '<button type="button" class="btn row-edit" data-video-history="' + esc(key(row)) + '">Historique</button>';
-    return '<tr><td>' + esc(row.titre) + '</td><td>' + row.compte + '</td>' + cols + '<td>' + fullDate.format(new Date(row.date)) + '</td><td>' + history + '</td></tr>';
+    return '<tr><td>' + esc(row.titre) + '</td><td>' + accountLabel(row.compte) + '</td>' + cols + '<td>' + fullDate.format(new Date(row.date)) + '</td><td>' + history + '</td></tr>';
   }).join('') || '<tr><td colspan="11">Aucune vidéo enregistrée.</td></tr>';
   $('more-videos').hidden = list.length <= videoLimit;
 }
@@ -164,14 +193,15 @@ function renderVideos(rows) {
 function draw(rows = dataset(), period = statsPeriod(rows)) {
   const canvas = $('chart');
   const field = $('chart-metric').value;
-  const active = account ? [account] : accounts;
-  const groups = active.map(name => ({
+  const active = account ? [profileFor(account)] : profiles;
+  const visible = active.filter(profile => profile && (!demo || account || defaults.includes(profile)));
+  const groups = visible.map(({name,color}) => ({
     name,
-    color:colors[accounts.indexOf(name)],
+    color,
     rows:rows.filter(row => row.type === 'compte' && row.compte === name && row.date >= period.first && row.date <= period.last && row[field] != null)
   }));
   $('chart-note').textContent = 'Relevés du ' + fullDate.format(new Date(period.first)) + ' au ' + fullDate.format(new Date(period.last));
-  $('legend').innerHTML = groups.map(({color,name}) => '<span><i style="background:' + color + '"></i>' + name + '</span>').join('');
+  $('legend').innerHTML = groups.map(({name}) => accountLabel(name)).join('');
   const box = canvas.getBoundingClientRect();
   const ctx = canvas.getContext('2d');
   const scale = window.devicePixelRatio || 1;
@@ -245,9 +275,26 @@ function draw(rows = dataset(), period = statsPeriod(rows)) {
 
 function render() {
   const rows = dataset(), period = statsPeriod(rows);
+  const profile = profileFor(account);
+  $('account-intro').classList.toggle('account-intro', Boolean(profile));
+  $('account-intro').style.setProperty('--account', profile?.color || '');
+  $('profile-handle').textContent = profile ? '@' + profile.name : '';
+  $('profile-handle').hidden = !profile;
   $('page-title').textContent = account || 'Vue d’ensemble';
-  $('subtitle').textContent = account ? 'Statistiques TikTok de @' + account : 'Les performances TikTok de tes deux comptes.';
-  document.querySelectorAll('[data-account]').forEach(button => button.setAttribute('aria-pressed', button.dataset.account === account));
+  $('subtitle').textContent = account ? 'Relevés du compte et performances par vidéo.' : 'Compare les performances de tes comptes TikTok.';
+  if ($('accounts').childElementCount !== profiles.length + 1) {
+    $('accounts').innerHTML = [{ name:'', color:'#ac98ff', initials:'▦' }, ...profiles].map(({name,color,initials}) =>
+      '<button class="account" data-account="' + esc(name) + '"><span aria-hidden="true" class="avatar" style="color:' + color + '">' + esc(initials) + '</span><span>' + esc(name || 'Vue d’ensemble') + '</span></button>').join('');
+  }
+  $('accounts').querySelectorAll('[data-account]').forEach(button => button.setAttribute('aria-pressed', button.dataset.account === account));
+  $('account-strip').hidden = Boolean(account);
+  $('account-strip').innerHTML = account ? '' : profiles.map(({name,color}) => {
+    const history = rows.filter(row => row.type === 'compte' && row.compte === name);
+    const views = latest(history, 'vues', period.last);
+    const followers = latest(history, 'abonnes', period.last);
+    const summary = [views && number(views.vues) + ' vues', followers && number(followers.abonnes) + ' abonnés'].filter(Boolean).join(' · ');
+    return '<button class="account-tile" data-account="' + esc(name) + '" style="--account:' + color + '"><strong>@' + esc(name) + '</strong><small>' + (summary || 'Aucun total relevé') + '</small></button>';
+  }).join('');
   document.querySelectorAll('[data-range]').forEach(button => button.setAttribute('aria-pressed', Number(button.dataset.range) === range));
   $('demo-message').textContent = demo ? '◇  Mode démo · Les chiffres affichés sont fictifs.' : '◈  Données réelles · Saisie et import dans ce navigateur.';
   $('demo-toggle').textContent = demo ? 'Mes données' : 'Voir la démo';
@@ -262,7 +309,7 @@ function validated(input, line = '') {
   const fail = text => { throw new Error(line + text); };
   const type = input.type;
   if (!['compte','video'].includes(type)) fail('Type attendu : « compte » ou « video ».');
-  const compte = accounts.find(name => name.toLowerCase() === String(input.compte || '').replace(/^@/,'').toLowerCase());
+  const compte = profiles.find(profile => profile.name.toLowerCase() === cleanHandle(input.compte).toLowerCase())?.name;
   if (!compte) fail('Compte inconnu.');
   const date = input.date || '';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || iso(Date.parse(date)) !== date || date > today()) fail('Date invalide ou future.');
@@ -345,7 +392,8 @@ function openEntry(type, row) {
   const form = $(isVideo ? 'video-form' : 'entry-form');
   form.reset();
   $(isVideo ? 'video-error' : 'entry-error').hidden = true;
-  form.elements.compte.value = row?.compte || account || accounts[0];
+  form.elements.compte.innerHTML = profiles.map(({name}) => option(name,name)).join('');
+  form.elements.compte.value = row?.compte || account || defaults[0].name;
   form.elements.date.max = today();
   form.elements.date.value = row?.date || today();
   if (row) for (const [field, value] of Object.entries(row)) {
@@ -377,7 +425,6 @@ $('video-repeat').addEventListener('click', () => {
 
 for (const [formId, type, dialogId, errorId] of [['entry-form','compte','entry','entry-error'], ['video-form','video','video-dialog','video-error']]) {
   const form = $(formId);
-  form.elements.compte.innerHTML = accounts.map(name => option(name,name)).join('');
   form.addEventListener('submit', event => {
     event.preventDefault();
     try {
@@ -392,16 +439,40 @@ for (const [formId, type, dialogId, errorId] of [['entry-form','compte','entry',
   });
 }
 
-$('accounts').innerHTML = ['',...accounts].map((name,i) => '<button class="account" data-account="' + name + '"><span aria-hidden="true" class="avatar ' + ['all','','cinema'][i] + '">' + ['▦','FC','HC'][i] + '</span>' + (name || 'Vue d’ensemble') + '</button>').join('');
+$('account-color').innerHTML = palette.map(([label,hex]) => option(hex,label)).join('');
+$('add-account').addEventListener('click', () => {
+  $('account-form').reset();
+  $('account-error').hidden = true;
+  $('account-color').value = palette.find(([,hex]) => !profiles.some(profile => profile.color === hex))?.[1] || palette[0][1];
+  $('account-dialog').showModal();
+});
+$('account-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.target;
+  const name = cleanHandle(form.elements.handle.value);
+  try {
+    if (!validHandle(name)) throw new Error('Saisis un nom TikTok de 1 à 24 caractères, sans espaces.');
+    const color = form.elements.color.value;
+    save([], 'real', true, { name, color, initials:name.slice(0,2).toUpperCase() });
+    selectAccount(name);
+    $('account-dialog').close();
+    message('Compte ajouté.');
+  } catch (error) {
+    $('account-error').textContent = error.message;
+    $('account-error').hidden = false;
+  }
+});
 $('ranges').innerHTML = [[7,'7 j'],[30,'30 j'],[90,'90 j'],[0,'Tout']].map(([value,label]) => '<button data-range="' + value + '">' + label + '</button>').join('');
 $('chart-metric').innerHTML = totals.map(field => option(field, labels[field])).join('');
 $('video-sort').innerHTML = [...videoFields,'engagement'].map(field => option(field, 'Par ' + labels[field].toLowerCase())).join('');
-$('accounts').addEventListener('click', event => {
-  const button = event.target.closest('[data-account]');
-  if (!button) return;
-  account = button.dataset.account;
+function selectAccount(name) {
+  account = name;
   historyLimit = videoLimit = 8;
   render();
+}
+for (const id of ['accounts','account-strip']) $(id).addEventListener('click', event => {
+  const button = event.target.closest('[data-account]');
+  if (button) selectAccount(button.dataset.account);
 });
 $('ranges').addEventListener('click', event => {
   const button = event.target.closest('[data-range]');
@@ -471,6 +542,8 @@ window.addEventListener('storage', event => {
   if (event.key !== storeKey) return;
   const data = local();
   saved = data?.rows || [];
+  loadProfiles(data);
+  if (account && !profileFor(account)) account = '';
   demo = data?.mode ? data.mode === 'demo' : !saved.length;
   render();
 });
