@@ -666,6 +666,14 @@ if (tiktokResult && tiktokResult !== 'ok') {
     'autre-compte':'Le compte sélectionné dans TikTok ne correspond pas au compte demandé. Change de compte dans TikTok et réessaie.',
     'droits':'Des permissions de lecture sont manquantes.',
     'en-cours':'Un relevé est en cours. Réessaie dans quelques minutes.',
+    'expire':'La demande TikTok a expiré ou a déjà été utilisée. Lance une nouvelle autorisation.',
+    'refuse':'L’autorisation a été refusée ou annulée dans TikTok.',
+    'retour':'TikTok est revenu sans code d’autorisation.',
+    'identifiants':'TikTok a refusé la clé ou le secret de la sandbox dans Supabase.',
+    'jeton':'TikTok a refusé l’échange de la demande d’autorisation.',
+    'profil':'TikTok n’a pas renvoyé le profil autorisé. Vérifie la permission de lecture du profil.',
+    'etat':'La demande d’autorisation n’a pas pu être vérifiée.',
+    'stockage':'Le compte autorisé n’a pas pu être enregistré dans Supabase.',
   })[tiktokResult] || 'La connexion TikTok n’a pas abouti.';
   $('sync-open').click();
 } else {

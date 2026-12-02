@@ -50,7 +50,7 @@ async function start(username: string) {
   if (!/^[a-z0-9_][a-z0-9._]{0,23}$/i.test(username) || username.endsWith('.')) return json({ error:'Compte TikTok invalide.' },400);
   const state = crypto.randomUUID() + crypto.randomUUID();
   await db(statesTable, { expires_at:'lt.' + new Date().toISOString() }, 'DELETE');
-  await db(statesTable, {}, 'POST', { digest:await stateId(state), username, expires_at:inSeconds(600) });
+  await db(statesTable, {}, 'POST', { digest:await stateId(state), username, expires_at:inSeconds(1800) });
   const query = new URLSearchParams({
     client_key:credentials.key, response_type:'code', scope:scopes.join(','), redirect_uri:callback, state,
   });
@@ -64,21 +64,33 @@ async function stateId(state: string) {
 async function complete(url: URL) {
   const result = new URL(app);
   result.searchParams.set('tiktok','refuse');
+  let step = 'etat';
   try {
     const state = url.searchParams.get('state') || '';
     const code = url.searchParams.get('code');
     const [session] = await db(statesTable, { digest:'eq.' + await stateId(state), expires_at:'gt.' + new Date().toISOString() }, 'DELETE');
-    if (!session || !code) return Response.redirect(result,303);
+    if (!session) {
+      result.searchParams.set('tiktok','expire');
+      return Response.redirect(result,303);
+    }
+    if (!code) {
+      result.searchParams.set('tiktok',url.searchParams.get('error') === 'access_denied' ? 'refuse' : 'retour');
+      return Response.redirect(result,303);
+    }
+    step = 'jeton';
     const token = await exchange(credentials, { grant_type:'authorization_code', redirect_uri:callback, code });
+    const granted = new Set(String(token.scope || url.searchParams.get('scopes') || '').split(',').map(scope => scope.trim()));
+    if (!scopes.every(scope => granted.has(scope))) {
+      result.searchParams.set('tiktok','droits');
+      return Response.redirect(result,303);
+    }
+    step = 'profil';
     const profile = await getProfile(token.access_token);
     if (profile.username.toLowerCase() !== session.username.toLowerCase()) {
       result.searchParams.set('tiktok','autre-compte');
       return Response.redirect(result,303);
     }
-    if (!scopes.every(scope => String(token.scope || '').split(',').includes(scope))) {
-      result.searchParams.set('tiktok','droits');
-      return Response.redirect(result,303);
-    }
+    step = 'stockage';
     const filter = { open_id:'eq.' + profile.open_id };
     const [existing] = await db(accountTable, { ...filter, select:'open_id' });
     const fields = { username:session.username, ...tokenFields(token), last_error:null };
@@ -90,8 +102,12 @@ async function complete(url: URL) {
       }
     } else await db(accountTable, {}, 'POST', { open_id:profile.open_id, ...fields }, 'return=minimal');
     result.searchParams.set('tiktok','ok');
-  } catch {
-    result.searchParams.set('tiktok','erreur');
+  } catch (error) {
+    const category = step === 'jeton' && error instanceof Error ? error.cause : undefined;
+    const code = category === 'invalid_client' || category === 'unauthorized_client' ? 'identifiants' :
+      category === 'invalid_grant' ? 'expire' : category === 'invalid_scope' ? 'droits' : step;
+    console.warn('TikTok authorization step failed', code);
+    result.searchParams.set('tiktok',code);
   }
   return Response.redirect(result,303);
 }

@@ -5,11 +5,14 @@ const accountFields = ['open_id','username','follower_count','likes_count','vide
 export async function exchange(credentials, parameters, request = fetch) {
   const response = await request(tiktok + '/v2/oauth/token/', {
     method:'POST',
+    headers:{ 'Content-Type':'application/x-www-form-urlencoded', 'Cache-Control':'no-cache' },
     body:new URLSearchParams({ client_key:credentials.key, client_secret:credentials.secret, ...parameters }),
   });
   const value = await response.json();
   if (!response.ok || value.error || !value.access_token || !value.refresh_token || !value.expires_in) {
-    throw new Error(value.error === 'invalid_grant' ? 'Autorisation TikTok à renouveler.' : 'Échange du jeton TikTok refusé.');
+    const category = ['invalid_client','invalid_grant','invalid_scope','invalid_request','access_denied','unauthorized_client'].includes(value.error) ?
+      value.error : 'token_error';
+    throw new Error(category === 'invalid_grant' ? 'Autorisation TikTok à renouveler.' : 'Échange du jeton TikTok refusé.', { cause:category });
   }
   return value;
 }
