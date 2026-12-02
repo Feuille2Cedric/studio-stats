@@ -1,0 +1,4 @@
+:root{color-scheme:dark;font:16px/1.65 system-ui,sans-serif;background:#101115;color:#f4f3fa}
+body{margin:0}main{max-width:720px;margin:auto;padding:45px 22px 65px}
+a{color:#c3b4ff;text-underline-offset:3px}h1{font-size:clamp(2rem,6vw,3rem);line-height:1.1;margin:24px 0}
+h2{font-size:1.25rem;margin:27px 0 6px}p{color:#c7c6d3;margin:0 0 14px}
