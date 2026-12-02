@@ -58,7 +58,7 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
         <div class="plot"><canvas id="chart" role="img"></canvas><div class="chart-empty" id="chart-empty" hidden></div><div class="tooltip" id="tooltip" hidden></div></div>
       </section>
       <section class="panel table-panel" aria-labelledby="videos-title">
-        <div class="panel-head"><div><h2 id="videos-title">Classement des vidéos</h2><p id="videos-note"></p></div><div class="actions"><select class="select" id="video-sort" aria-label="Trier les vidéos"></select><button class="btn" id="add-video">+ Relevé vidéo</button></div></div>
+        <div class="panel-head"><div><h2 id="videos-title">Classement des vidéos</h2><p id="videos-note"></p></div><div class="actions"><select class="select" id="video-source" aria-label="Source du classement" hidden><option value="tiktok">Dernier relevé TikTok</option><option value="local">Saisies et CSV</option></select><select class="select" id="video-sort" aria-label="Trier les vidéos"></select><button class="btn" id="add-video">+ Relevé vidéo</button></div></div>
         <div class="table-scroll" tabindex="0" role="region" aria-label="Classement des vidéos">
           <table><thead><tr><th scope="col">Vidéo</th><th scope="col">Compte</th><th scope="col" class="num">Vues</th><th scope="col" class="num">+24 h</th><th scope="col" class="num">J’aime</th><th scope="col" class="num">Commentaires</th><th scope="col" class="num">Partages</th><th scope="col" class="num">Favoris</th><th scope="col" class="num">Engagement*</th><th scope="col">Relevé</th><th scope="col"><span class="video-edit-head"></span></th></tr></thead><tbody id="video-rows"></tbody></table>
         </div><div class="table-foot"><button class="btn" id="more-videos" hidden>Afficher plus</button></div>
@@ -138,6 +138,6 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
   </form>
 </dialog>
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

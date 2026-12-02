@@ -95,7 +95,10 @@ function save(rows, mode = 'real', preserve = true, extraProfiles = []) {
   }
   for (const row of rows) {
     const id = key(row);
-    current.set(id, preserve ? { ...current.get(id), ...row } : row);
+    const previous = current.get(id);
+    const keepTikTok = previous?.source === 'tiktok' && row.source !== 'tiktok';
+    const values = keepTikTok ? { ...row, ...previous } : { ...previous, ...row };
+    current.set(id, preserve ? values : row);
   }
   const updated = [...current.values()];
   localStorage.setItem(storeKey, JSON.stringify({ rows:updated, mode, profiles:profiles.slice(defaults.length) }));
@@ -119,6 +122,12 @@ function latest(group, field, until) {
   return group.findLast(row => row.date <= until && row[field] != null);
 }
 
+function coverage(row) {
+  const count = number(row.videos_recuperees);
+  const declared = row.videos == null ? '' : ' · ' + number(row.videos) + ' publiées selon le profil';
+  return count + ' vidéos renvoyées par TikTok' + declared;
+}
+
 function statistics(rows, { first, last }) {
   const active = account ? [account] : profiles.map(profile => profile.name);
   const groups = active.map(name => rows.filter(row => row.compte === name && row.type === 'compte'));
@@ -128,7 +137,7 @@ function statistics(rows, { first, last }) {
   return cards.map(([field, icon, color]) => {
     const current = groups.map(group => latest(group, field, last));
     const comparable = current.flatMap((row, i) => {
-      const base = latest(groups[i], field, before);
+      const base = row && latest(groups[i].filter(item => item.source === row.source), field, before);
       return row && base && row.date >= first ? [row[field] - base[field]] : [];
     });
     const present = current.filter(Boolean);
@@ -136,10 +145,22 @@ function statistics(rows, { first, last }) {
     const delta = comparable.reduce((sum, change) => sum + change, 0);
     const hasDelta = range && !['gain24h'].includes(field) && present.length === comparable.length && comparable.length > 0;
     let detail = value == null ? 'Aucun total relevé' : 'Dernier total connu';
+    const fromTikTok = present.length > 0 && present.every(row => row.source === 'tiktok');
+    let title = labels[field];
+    if (fromTikTok && field === 'vues') {
+      title = 'Vues des vidéos relevées';
+      detail = present.length === 1 ? coverage(present[0]) : number(present.reduce((sum,row) => sum + row.videos_recuperees, 0)) + ' vidéos renvoyées par TikTok';
+    }
+    if (fromTikTok && ['abonnes','jaime','videos'].includes(field)) {
+      if (field === 'abonnes') title = 'Abonnés TikTok';
+      if (field === 'videos') title = 'Publications du profil';
+      detail = present.length === 1 ? 'Profil TikTok · ' + fullDate.format(new Date(present[0].date)) : 'Compteurs des profils TikTok';
+    }
+    if (field === 'abonnes' && value == null && groups.some(group => group.some(row => row.source === 'tiktok'))) detail = 'Compteur absent du relevé TikTok';
     if (field === 'gain24h' && value != null) detail = 'Dernier relevé disponible';
     if (present.length && present.length < active.length) detail += ' · ' + present.length + '/' + active.length + ' compte';
     const change = hasDelta ? '<span class="trend' + (delta < 0 ? ' down' : '') + '">' + (delta > 0 ? '+' : '') + number(delta) + '</span> sur la période · ' : '';
-    return '<article class="card"><div class="metric"><span class="chip ' + color + '" aria-hidden="true">' + icon + '</span>' + labels[field] + '</div><div class="metric-value">' + number(value) + '</div><div class="sub">' + change + detail + '</div></article>';
+    return '<article class="card"><div class="metric"><span class="chip ' + color + '" aria-hidden="true">' + icon + '</span>' + title + '</div><div class="metric-value">' + number(value) + '</div><div class="sub">' + change + detail + '</div></article>';
   }).join('');
 }
 
@@ -167,15 +188,26 @@ function editButton(row, title) {
 }
 
 function renderVideos(rows) {
+  const latestSync = new Map(rows.filter(row => row.type === 'compte' && row.source === 'tiktok').map(row => [row.compte,row.date]));
+  const source = $('video-source');
+  const candidates = rows.filter(row => row.type === 'video');
+  source.hidden = demo || latestSync.size === 0 || !candidates.some(row => row.source !== 'tiktok');
+  const manual = !source.hidden && source.value === 'local';
+  const selected = candidates.filter(row => manual ? row.source !== 'tiktok' :
+    !latestSync.has(row.compte) || row.source === 'tiktok' && row.date === latestSync.get(row.compte));
   const byVideo = new Map();
-  rows.filter(row => row.type === 'video').forEach(row => {
+  selected.forEach(row => {
     const id = JSON.stringify([row.compte, row.id_video]);
     byVideo.set(id, { ...row, engagement:engagement(row) });
   });
   const sort = $('video-sort').value;
   const list = [...byVideo.values()].sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1));
   const max = list[0]?.[sort] || 1;
-  $('videos-note').textContent = list.length ? number(list.length) + ' vidéos · Dernier relevé de chaque vidéo. * J’aime, commentaires, partages et favoris disponibles, divisés par les vues.' : 'Ajoute un relevé vidéo ou importe le tableau de tes plans.';
+  const mixed = selected.some(row => row.source !== 'tiktok');
+  const description = manual ? 'Saisies et imports CSV' :
+    latestSync.size ? (mixed ? 'Relevés TikTok et vidéos des comptes non synchronisés' : 'Dernier relevé TikTok') : 'Dernier relevé de chaque vidéo';
+  $('videos-note').textContent = list.length ? number(list.length) + ' vidéos · ' + description + '. * Interactions disponibles divisées par les vues.' :
+    (manual ? 'Aucune vidéo saisie ou importée pour cette sélection.' : 'Ajoute un relevé vidéo ou importe le tableau de tes plans.');
   document.querySelector('.video-edit-head').textContent = demo ? '' : 'Action';
   $('video-rows').innerHTML = list.slice(0, videoLimit).map(row => {
     const cols = [...videoFields,'engagement'].map(field => {
@@ -281,7 +313,9 @@ function render() {
   $('profile-handle').textContent = profile ? '@' + profile.name : '';
   $('profile-handle').hidden = !profile;
   $('page-title').textContent = account || 'Vue d’ensemble';
-  $('subtitle').textContent = account ? 'Relevés du compte et performances par vidéo.' : 'Compare les performances de tes comptes TikTok.';
+  const tracked = rows.filter(row => row.type === 'compte' && row.source === 'tiktok');
+  $('subtitle').textContent = account && tracked.length ? coverage(tracked.at(-1)) + '.' :
+    account ? 'Relevés du compte et performances par vidéo.' : 'Compare les performances de tes comptes TikTok.';
   if ($('accounts').childElementCount !== profiles.length + 1) {
     $('accounts').innerHTML = [{ name:'', color:'#ac98ff', initials:'▦' }, ...profiles].map(({name,color,initials}) =>
       '<button class="account" data-account="' + esc(name) + '"><span aria-hidden="true" class="avatar" style="color:' + color + '">' + esc(initials) + '</span><span>' + esc(name || 'Vue d’ensemble') + '</span></button>').join('');
@@ -296,7 +330,8 @@ function render() {
     return '<button class="account-tile" data-account="' + esc(name) + '" style="--account:' + color + '"><strong>@' + esc(name) + '</strong><small>' + (summary || 'Aucun total relevé') + '</small></button>';
   }).join('');
   document.querySelectorAll('[data-range]').forEach(button => button.setAttribute('aria-pressed', Number(button.dataset.range) === range));
-  $('demo-message').textContent = demo ? '◇  Mode démo · Les chiffres affichés sont fictifs.' : '◈  Données réelles · Saisie et import dans ce navigateur.';
+  $('demo-message').textContent = demo ? '◇  Mode démo · Les chiffres affichés sont fictifs.' : tracked.length ?
+    '◈  Source TikTok · Dernier relevé le ' + fullDate.format(new Date(tracked.at(-1).date)) : '◈  Données réelles · Saisie et import dans ce navigateur.';
   $('demo-toggle').textContent = demo ? 'Mes données' : 'Voir la démo';
   $('export').disabled = !saved.length;
   $('stats').innerHTML = statistics(rows, period);
@@ -325,6 +360,10 @@ function validated(input, line = '') {
     if (!value) continue;
     if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) fail('« ' + labels[field] + ' » doit être un entier positif ou nul.');
     row[field] = Number(value);
+  }
+  if (input.source === 'tiktok') {
+    row.source = 'tiktok';
+    if (type === 'compte' && Number.isSafeInteger(input.videos_recuperees) && input.videos_recuperees >= 0) row.videos_recuperees = input.videos_recuperees;
   }
   if (fields.every(field => row[field] == null)) fail('Renseigne au moins un chiffre.');
   return row;
@@ -484,6 +523,7 @@ $('ranges').addEventListener('click', event => {
 });
 $('chart-metric').addEventListener('change', () => draw());
 $('video-sort').addEventListener('change', () => { videoLimit = 8; renderVideos(dataset()); });
+$('video-source').addEventListener('change', () => { videoLimit = 8; renderVideos(dataset()); });
 $('more').addEventListener('click', () => { historyLimit += 20; const rows = dataset(); renderHistory(rows, statsPeriod(rows)); });
 $('more-videos').addEventListener('click', () => { videoLimit += 20; renderVideos(dataset()); });
 $('demo-toggle').addEventListener('click', () => {
@@ -588,8 +628,8 @@ async function syncRequest(session, path, body) {
   return result;
 }
 
-async function refreshSync(session, first = false) {
-  if (first) await syncRequest(session, '/run', {});
+async function refreshSync(session, runPath = '') {
+  if (runPath) await syncRequest(session, runPath, {});
   const data = await syncRequest(session, '/records');
   const newProfiles = [];
   for (const {username} of data.accounts) {
@@ -600,7 +640,12 @@ async function refreshSync(session, first = false) {
     newProfiles.push(profile);
   }
   try {
-    const rows = data.rows.map(row => validated(row));
+    const counts = new Map();
+    const snapshotKey = row => JSON.stringify([row.compte,row.date]);
+    for (const row of data.rows) {
+      if (row.type === 'video') counts.set(snapshotKey(row), (counts.get(snapshotKey(row)) || 0) + 1);
+    }
+    const rows = data.rows.map(row => validated({ ...row, source:'tiktok', videos_recuperees:counts.get(snapshotKey(row)) || 0 }));
     if (rows.length || newProfiles.length) save(rows, 'real', true, newProfiles);
     syncAccounts = new Map(data.accounts.map(entry => [entry.username.toLowerCase(), entry]));
     syncDates = new Map();
@@ -610,7 +655,9 @@ async function refreshSync(session, first = false) {
     }
     renderSyncProfiles();
     chooseSyncAccount();
-    syncStatus.textContent = rows.length ? 'Relevés actualisés.' : syncAccounts.size ? 'Les premiers relevés sont en attente.' : 'Sélectionne un compte pour commencer.';
+    const failures = data.accounts.filter(entry => entry.last_error);
+    syncStatus.textContent = failures.length ? 'Collecte incomplète. Consulte l’état de chaque compte.' :
+      rows.length ? 'Relevés actualisés.' : syncAccounts.size ? 'Les premiers relevés sont en attente.' : 'Sélectionne un compte pour commencer.';
   } catch (error) {
     loadProfiles(local());
     throw error;
@@ -645,7 +692,7 @@ syncForm.addEventListener('submit', async event => {
       saveSyncSession({ ...session, pending:username });
       location.assign(url.href);
     } else {
-      await refreshSync(session, true);
+      await refreshSync(session, '/run?force=1');
       saveSyncSession(session);
     }
   } catch (error) { syncStatus.textContent = error.message; }
@@ -682,7 +729,7 @@ if (tiktokResult && tiktokResult !== 'ok') {
     const first = tiktokResult === 'ok';
     const session = { secret:syncSession.secret };
     if (first) syncStatus.textContent = 'Autorisation reçue. Premier relevé en cours…';
-    refreshSync(session, first).then(() => saveSyncSession(session)).catch(error => { syncStatus.textContent = error.message; });
+    refreshSync(session, first ? '/run' : '').then(() => saveSyncSession(session)).catch(error => { syncStatus.textContent = error.message; });
   }
 }
 $('chart').addEventListener('pointermove', event => {
