@@ -42,7 +42,7 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
   </aside>
   <div class="workspace">
     <header class="topbar"><div>Studio Stats <span aria-hidden="true">/</span> <strong>Statistiques</strong></div><div class="actions">
-      <button class="btn" id="import">Importer un CSV</button><button class="btn primary" id="add">+ Nouveau relevé</button>
+      <button class="btn" id="sync-open">Synchronisation</button><button class="btn" id="import">Importer un CSV</button><button class="btn primary" id="add">+ Nouveau relevé</button>
     </div></header>
     <main>
       <div class="intro"><div id="account-intro"><span class="handle" id="profile-handle" hidden></span><h1 id="page-title"></h1><p id="subtitle"></p></div><div class="ranges" id="ranges" role="group" aria-label="Période"></div></div>
@@ -76,6 +76,21 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
     <label>Couleur <select name="color" id="account-color"></select></label></div>
     <p class="error" id="account-error" role="alert" hidden></p>
     <div class="dialog-actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary">Ajouter</button></div>
+  </form>
+</dialog>
+<dialog id="sync-dialog">
+  <form id="sync-form">
+    <h2>Synchronisation TikTok</h2><p>Connecte ton serveur de relevés pour autoriser chacun de tes comptes sur TikTok et recevoir les relevés programmés.</p>
+    <div class="fields">
+      <label>URL de la fonction Supabase <input name="endpoint" type="url" autocomplete="off" placeholder="https://projet.supabase.co/functions/v1/tiktok-sync" required></label>
+      <label>Clé de synchronisation <input name="secret" type="password" minlength="32" autocomplete="off" required></label>
+    </div>
+    <p id="sync-status" role="status">Serveur à configurer.</p>
+    <label for="sync-account">Compte TikTok à autoriser</label>
+    <select class="select" id="sync-account"></select>
+    <div class="dialog-actions">
+      <button type="button" class="btn" data-close>Fermer</button><button class="btn" id="sync-connect" type="submit" value="connect">Autoriser sur TikTok</button><button class="btn primary" id="sync-refresh" type="submit" value="refresh">Récupérer les relevés</button>
+    </div>
   </form>
 </dialog>
 <dialog id="entry">
@@ -117,6 +132,6 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
   </form>
 </dialog>
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="app.js"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

@@ -86,13 +86,12 @@ function accountLabel(name) {
   return '<span class="account-mark" style="--account:' + color + '"><i class="account-dot" aria-hidden="true"></i>' + esc(name) + '</span>';
 }
 
-function save(rows, mode = 'real', preserve = true, extraProfile) {
+function save(rows, mode = 'real', preserve = true, extraProfiles = []) {
   const state = local();
   const current = new Map((state?.rows || []).map(row => [key(row), row]));
   loadProfiles(state);
-  if (extraProfile) {
-    if (profiles.some(profile => profile.name.toLowerCase() === extraProfile.name.toLowerCase())) throw new Error('Ce compte est déjà suivi.');
-    profiles.push(extraProfile);
+  for (const profile of extraProfiles) {
+    if (!profiles.some(item => item.name.toLowerCase() === profile.name.toLowerCase())) profiles.push(profile);
   }
   for (const row of rows) {
     const id = key(row);
@@ -157,7 +156,8 @@ function renderHistory(rows, { first, last }) {
 }
 
 function engagement(row) {
-  const interactions = ['jaime','commentaires','partages','favoris'].map(field => row[field]);
+  const interactions = ['jaime','commentaires','partages'].map(field => row[field]);
+  if (row.favoris != null) interactions.push(row.favoris);
   return row.vues && interactions.every(value => value != null) ?
     100 * interactions.reduce((sum, value) => sum + value, 0) / row.vues : null;
 }
@@ -175,7 +175,7 @@ function renderVideos(rows) {
   const sort = $('video-sort').value;
   const list = [...byVideo.values()].sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1));
   const max = list[0]?.[sort] || 1;
-  $('videos-note').textContent = list.length ? number(list.length) + ' vidéos · Dernier relevé de chaque vidéo, toutes dates. * Interactions ÷ vues.' : 'Ajoute un relevé vidéo ou importe le tableau de tes plans.';
+  $('videos-note').textContent = list.length ? number(list.length) + ' vidéos · Dernier relevé de chaque vidéo. * J’aime, commentaires, partages et favoris disponibles, divisés par les vues.' : 'Ajoute un relevé vidéo ou importe le tableau de tes plans.';
   document.querySelector('.video-edit-head').textContent = demo ? '' : 'Action';
   $('video-rows').innerHTML = list.slice(0, videoLimit).map(row => {
     const cols = [...videoFields,'engagement'].map(field => {
@@ -453,7 +453,8 @@ $('account-form').addEventListener('submit', event => {
   try {
     if (!validHandle(name)) throw new Error('Saisis un nom TikTok de 1 à 24 caractères, sans espaces.');
     const color = form.elements.color.value;
-    save([], 'real', true, { name, color, initials:name.slice(0,2).toUpperCase() });
+    if (profiles.some(item => item.name.toLowerCase() === name.toLowerCase())) throw new Error('Ce compte est déjà suivi.');
+    save([], 'real', true, [{ name, color, initials:name.slice(0,2).toUpperCase() }]);
     selectAccount(name);
     $('account-dialog').close();
     message('Compte ajouté.');
@@ -525,6 +526,102 @@ $('csv-form').addEventListener('submit', async event => {
 });
 $('template').addEventListener('click', () => download([], 'studio-stats-modele.csv'));
 $('export').addEventListener('click', () => download([...saved].sort(byDate), 'studio-stats-releves.csv'));
+
+const syncSessionKey = 'studio-tiktok-sync-session';
+const syncForm = $('sync-form');
+const syncStatus = $('sync-status');
+let syncSession;
+try { syncSession = JSON.parse(sessionStorage.getItem(syncSessionKey) || 'null'); } catch { syncSession = null; }
+
+function syncSettings(endpoint, secret) {
+  const url = new URL(endpoint.trim());
+  if (url.protocol !== 'https:' || !/^[a-z0-9-]+\.supabase\.co$/.test(url.hostname) || url.port || url.username || url.password ||
+      url.pathname.replace(/\/$/,'') !== '/functions/v1/tiktok-sync' || url.search || url.hash) {
+    throw new Error('Utilise l’URL HTTPS de ta fonction tiktok-sync sur Supabase.');
+  }
+  if (secret.length < 32) throw new Error('Utilise la clé de synchronisation définie sur ton serveur.');
+  return { endpoint:url.href.replace(/\/$/,''), secret };
+}
+
+async function syncRequest(session, path, body) {
+  const headers = { Authorization:'Bearer ' + session.secret };
+  if (body) headers['Content-Type'] = 'application/json';
+  const response = await fetch(session.endpoint + path, { method:body ? 'POST' : 'GET', headers, body:body ? JSON.stringify(body) : undefined });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Serveur de relevés indisponible.');
+  return result;
+}
+
+async function refreshSync(session, first = false) {
+  if (first) await syncRequest(session, '/run', {});
+  const data = await syncRequest(session, '/records');
+  const newProfiles = [];
+  for (const {username} of data.accounts) {
+    if (!validHandle(username) || profiles.some(profile => profile.name.toLowerCase() === username.toLowerCase())) continue;
+    const color = palette.find(([,hex]) => !profiles.some(profile => profile.color === hex))?.[1] || palette[0][1];
+    const profile = { name:username, color, initials:username.slice(0,2).toUpperCase() };
+    profiles.push(profile);
+    newProfiles.push(profile);
+  }
+  try {
+    const rows = data.rows.map(row => validated(row));
+    if (rows.length || newProfiles.length) save(rows, 'real', true, newProfiles);
+    const names = data.accounts.map(({username,last_error}) => '@' + username + (last_error ? ' (' + last_error + ')' : ''));
+    syncStatus.textContent = names.length ? names.join(' · ') + ' · ' + number(rows.length) + ' lignes reçues.' : 'Aucun compte autorisé sur ce serveur.';
+  } catch (error) {
+    loadProfiles(local());
+    throw error;
+  }
+}
+
+$('sync-open').addEventListener('click', () => {
+  syncForm.elements.endpoint.value = syncSession?.endpoint || localStorage.getItem('studio-tiktok-sync-endpoint') || '';
+  syncForm.elements.secret.value = syncSession?.secret || '';
+  $('sync-account').innerHTML = profiles.map(({name}) => option(name,name)).join('');
+  $('sync-account').value = account || defaults[0].name;
+  $('sync-dialog').showModal();
+});
+syncForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const connect = event.submitter?.value === 'connect';
+  $('sync-connect').disabled = $('sync-refresh').disabled = true;
+  syncStatus.textContent = 'Connexion au serveur…';
+  try {
+    const session = syncSettings(syncForm.elements.endpoint.value, syncForm.elements.secret.value);
+    if (connect) {
+      const {authorize} = await syncRequest(session, '/connect', { username:$('sync-account').value });
+      const url = new URL(authorize);
+      if (url.origin !== 'https://www.tiktok.com' || url.pathname !== '/v2/auth/authorize/') throw new Error('Adresse d’autorisation TikTok inattendue.');
+      sessionStorage.setItem(syncSessionKey, JSON.stringify(session));
+      localStorage.setItem('studio-tiktok-sync-endpoint', session.endpoint);
+      location.assign(url.href);
+    } else {
+      await refreshSync(session);
+      sessionStorage.setItem(syncSessionKey, JSON.stringify(session));
+      localStorage.setItem('studio-tiktok-sync-endpoint', session.endpoint);
+      syncSession = session;
+    }
+  } catch (error) { syncStatus.textContent = error.message; }
+  finally { $('sync-connect').disabled = $('sync-refresh').disabled = false; }
+});
+
+const resultUrl = new URL(location.href);
+const tiktokResult = resultUrl.searchParams.get('tiktok');
+if (tiktokResult) {
+  resultUrl.searchParams.delete('tiktok');
+  history.replaceState(null,'',resultUrl);
+}
+if (tiktokResult && tiktokResult !== 'ok') {
+  syncStatus.textContent = ({
+    'autre-compte':'Le compte sélectionné dans TikTok ne correspond pas au compte demandé. Change de compte dans TikTok et réessaie.',
+    'droits':'Des permissions de lecture sont manquantes.',
+    'en-cours':'Un relevé est en cours. Réessaie dans quelques minutes.',
+  })[tiktokResult] || 'La connexion TikTok n’a pas abouti.';
+  $('sync-open').click();
+} else if (syncSession) {
+  if (tiktokResult === 'ok') $('sync-open').click();
+  refreshSync(syncSession, tiktokResult === 'ok').catch(error => { syncStatus.textContent = error.message; });
+}
 $('chart').addEventListener('pointermove', event => {
   if (!targets.length || event.pointerType === 'touch') return;
   const canvas = $('chart'), tip = $('tooltip');

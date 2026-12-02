@@ -1,0 +1,157 @@
+import { collect, exchange, getProfile } from './collector.mjs';
+
+const env = (name: string) => Deno.env.get(name) || '';
+const project = env('SUPABASE_URL');
+const service = env('SUPABASE_SERVICE_ROLE_KEY');
+const app = new URL(env('STUDIO_APP_URL') || 'https://feuille2cedric.github.io/studio-stats/');
+const callback = project + '/functions/v1/tiktok-sync/callback';
+const credentials = { key:env('TIKTOK_CLIENT_KEY'), secret:env('TIKTOK_CLIENT_SECRET') };
+const secret = env('STUDIO_SYNC_KEY');
+const scopes = ['user.info.basic','user.info.profile','user.info.stats','video.list'];
+const accountTable = 'studio_tiktok_accounts';
+const snapshotTable = 'studio_tiktok_snapshots';
+const statesTable = 'studio_tiktok_states';
+const accessHeaders = {
+  'Access-Control-Allow-Origin': app.origin,
+  'Access-Control-Allow-Headers': 'authorization, content-type',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Cache-Control': 'no-store',
+  Vary:'Origin',
+};
+const json = (data: unknown, status = 200) => Response.json(data, { status, headers:accessHeaders });
+const inSeconds = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+const calendar = new Intl.DateTimeFormat('fr-CA', { timeZone:'Europe/Paris', year:'numeric', month:'2-digit', day:'2-digit' });
+
+async function digest(value: string) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
+}
+
+async function equal(left: string, right: string) {
+  const [a,b] = await Promise.all([digest(left),digest(right)]);
+  return a.reduce((difference, byte, i) => difference | (byte ^ b[i]), 0) === 0;
+}
+
+async function db(table: string, query: Record<string,string> = {}, method = 'GET', body?: unknown, prefer = 'return=representation') {
+  const url = project + '/rest/v1/' + table + '?' + new URLSearchParams(query);
+  const response = await fetch(url, {
+    method,
+    headers:{ apikey:service, Authorization:'Bearer ' + service, 'Content-Type':'application/json', Prefer:prefer },
+    body:body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error('Stockage des relevés indisponible.');
+  return response.status === 204 ? [] : await response.json();
+}
+
+function tokenFields(token: { access_token:string, refresh_token:string, expires_in:number }) {
+  return { access_token:token.access_token, refresh_token:token.refresh_token, expires_at:inSeconds(token.expires_in) };
+}
+
+async function start(username: string) {
+  if (!/^[a-z0-9_][a-z0-9._]{0,23}$/i.test(username) || username.endsWith('.')) return json({ error:'Compte TikTok invalide.' },400);
+  const state = crypto.randomUUID() + crypto.randomUUID();
+  await db(statesTable, { expires_at:'lt.' + new Date().toISOString() }, 'DELETE');
+  await db(statesTable, {}, 'POST', { digest:await stateId(state), username, expires_at:inSeconds(600) });
+  const query = new URLSearchParams({
+    client_key:credentials.key, response_type:'code', scope:scopes.join(','), redirect_uri:callback, state,
+  });
+  return json({ authorize:'https://www.tiktok.com/v2/auth/authorize/?' + query });
+}
+
+async function stateId(state: string) {
+  return Array.from(await digest(state), byte => byte.toString(16).padStart(2,'0')).join('');
+}
+
+async function complete(url: URL) {
+  const result = new URL(app);
+  result.searchParams.set('tiktok','refuse');
+  try {
+    const state = url.searchParams.get('state') || '';
+    const code = url.searchParams.get('code');
+    const [session] = await db(statesTable, { digest:'eq.' + await stateId(state), expires_at:'gt.' + new Date().toISOString() }, 'DELETE');
+    if (!session || !code) return Response.redirect(result,303);
+    const token = await exchange(credentials, { grant_type:'authorization_code', redirect_uri:callback, code });
+    const profile = await getProfile(token.access_token);
+    if (profile.username.toLowerCase() !== session.username.toLowerCase()) {
+      result.searchParams.set('tiktok','autre-compte');
+      return Response.redirect(result,303);
+    }
+    if (!scopes.every(scope => String(token.scope || '').split(',').includes(scope))) {
+      result.searchParams.set('tiktok','droits');
+      return Response.redirect(result,303);
+    }
+    const filter = { open_id:'eq.' + profile.open_id };
+    const [existing] = await db(accountTable, { ...filter, select:'open_id' });
+    const fields = { username:session.username, ...tokenFields(token), last_error:null };
+    if (existing) {
+      const patched = await db(accountTable, { ...filter, locked_until:'lt.' + new Date().toISOString() }, 'PATCH', fields);
+      if (!patched.length) {
+        result.searchParams.set('tiktok','en-cours');
+        return Response.redirect(result,303);
+      }
+    } else await db(accountTable, {}, 'POST', { open_id:profile.open_id, ...fields }, 'return=minimal');
+    result.searchParams.set('tiktok','ok');
+  } catch {
+    result.searchParams.set('tiktok','erreur');
+  }
+  return Response.redirect(result,303);
+}
+
+async function sync(force: boolean) {
+  const date = calendar.format(new Date());
+  const yesterday = new Date(Date.parse(date) - 86400000).toISOString().slice(0,10);
+  const accounts = await db(accountTable, { select:'open_id' });
+  let success = 0;
+  for (const {open_id} of accounts) {
+    const filter = { open_id:'eq.' + open_id };
+    if (!force && (await db(snapshotTable, { ...filter, day:'eq.'+date, select:'day' })).length) continue;
+    const lease = inSeconds(180);
+    const locked = { ...filter, locked_until:'eq.'+lease };
+    const [account] = await db(accountTable, { ...filter, locked_until:'lt.' + new Date().toISOString() }, 'PATCH', { locked_until:lease });
+    if (!account) continue;
+    try {
+      let access = account.access_token;
+      if (Date.parse(account.expires_at) <= Date.now() + 120000) {
+        const next = await exchange(credentials, { grant_type:'refresh_token', refresh_token:account.refresh_token });
+        await db(accountTable, locked, 'PATCH', tokenFields(next));
+        access = next.access_token;
+      }
+      const profile = await getProfile(access);
+      if (profile.open_id !== open_id) throw new Error('Identifiant TikTok inattendu.');
+      const [previous] = await db(snapshotTable, { ...filter, day:'eq.'+yesterday, select:'records' });
+      const records = await collect(profile, account.username, access, date, previous?.records || []);
+      await db(snapshotTable, { on_conflict:'open_id,day' }, 'POST', { open_id, day:date, records }, 'resolution=merge-duplicates,return=minimal');
+      await db(accountTable, locked, 'PATCH', { last_error:null, locked_until:'-infinity' });
+      success++;
+    } catch (error) {
+      const message = error instanceof Error && !('cause' in error) && !['TypeError','SyntaxError'].includes(error.name) ? error.message : 'Relevé TikTok indisponible.';
+      await db(accountTable, locked, 'PATCH', { last_error:message, locked_until:'-infinity' });
+    }
+  }
+  return { success };
+}
+
+Deno.serve(async request => {
+  const url = new URL(request.url);
+  if (request.method === 'OPTIONS') return new Response(null,{ status:204, headers:accessHeaders });
+  if (!project || !service || !credentials.key || !credentials.secret || secret.length < 32) return json({ error:'Serveur de synchronisation non configuré.' },503);
+  if (request.method === 'GET' && url.pathname.endsWith('/callback')) return complete(url);
+  if (!(await equal(request.headers.get('Authorization') || '', 'Bearer ' + secret))) return json({ error:'Clé de synchronisation invalide.' },401);
+  try {
+    if (request.method === 'POST' && url.pathname.endsWith('/connect')) {
+      const data = await request.json();
+      return await start(typeof data.username === 'string' ? data.username : '');
+    }
+    if (request.method === 'POST' && url.pathname.endsWith('/run')) return json(await sync(url.searchParams.get('force') === '1'));
+    if (request.method === 'GET' && url.pathname.endsWith('/records')) {
+      const since = calendar.format(new Date(Date.now() - 34 * 86400000));
+      const [accounts, sets] = await Promise.all([
+        db(accountTable, { select:'username,last_error' }),
+        db(snapshotTable, { select:'records', day:'gte.' + since, order:'day.asc' }),
+      ]);
+      return json({ accounts, rows:sets.flatMap((set: { records:unknown[] }) => set.records) });
+    }
+    return json({ error:'Route inconnue.' },404);
+  } catch {
+    return json({ error:'Service de synchronisation indisponible.' },502);
+  }
+});
