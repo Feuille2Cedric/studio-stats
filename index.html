@@ -33,6 +33,7 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
 .account-tile{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--account);border-radius:11px;color:var(--text);padding:11px 13px;text-align:left;min-width:0}.account-tile:hover{border-color:var(--account)}.account-tile strong{display:block;overflow-wrap:anywhere;font-size:15px}.account-tile small{display:block;color:var(--muted);margin-top:5px;font-size:13px}
 .account-intro{border-left:3px solid var(--account);padding-left:14px}.account-intro .handle{display:block;color:var(--account);font-weight:650;margin-bottom:6px}.nav-label{display:block}@media(max-width:800px){nav .account{width:auto}.account-add{width:auto;margin:8px 0 0}.nav-label{display:none}}
 .site-links{display:flex;flex-wrap:wrap;gap:12px;padding:8px 0}.site-links a{color:var(--muted);font-size:13px;text-underline-offset:3px}
+#sync-read-status{color:var(--muted);font-size:13px;margin:-8px 0 16px}
 .sync-profiles{list-style:none;padding:0;margin:16px 0}.sync-profiles li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}.sync-profiles .sub{text-align:right}.sync-help a{color:var(--purple)}
 </style>
 </head>
@@ -50,6 +51,7 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
     <main>
       <div class="intro"><div id="account-intro"><span class="handle" id="profile-handle" hidden></span><h1 id="page-title"></h1><p id="subtitle"></p></div><div class="ranges" id="ranges" role="group" aria-label="Période"></div></div>
       <div class="banner" id="demo-banner"><span id="demo-message"></span><button id="demo-toggle"></button></div>
+      <p id="sync-read-status" role="status" hidden></p>
       <section id="account-strip" class="account-strip" aria-label="Aperçu par compte"></section>
       <section class="stats" id="stats" aria-label="Indicateurs"></section>
       <section class="panel chart-panel" aria-labelledby="chart-title">
@@ -138,6 +140,6 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
   </form>
 </dialog>
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

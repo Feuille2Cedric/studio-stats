@@ -569,8 +569,11 @@ $('export').addEventListener('click', () => download([...saved].sort(byDate), 's
 
 const syncSessionKey = 'studio-tiktok-sync-session';
 const syncEndpoint = 'https://zmfzabvksguzbejyftey.supabase.co/functions/v1/tiktok-sync';
+const syncInterval = 5 * 60 * 1000;
+const syncClock = new Intl.DateTimeFormat('fr-FR', { timeZone:'Europe/Paris', hour:'2-digit', minute:'2-digit' });
 const syncForm = $('sync-form');
 const syncStatus = $('sync-status');
+let lastSyncAttempt = 0;
 let syncAccounts = null;
 let syncDates = new Map();
 let syncBusy = false;
@@ -629,6 +632,7 @@ async function syncRequest(session, path, body) {
 }
 
 async function refreshSync(session, runPath = '') {
+  lastSyncAttempt = Date.now();
   if (runPath) await syncRequest(session, runPath, {});
   const data = await syncRequest(session, '/records');
   const newProfiles = [];
@@ -646,7 +650,13 @@ async function refreshSync(session, runPath = '') {
       if (row.type === 'video') counts.set(snapshotKey(row), (counts.get(snapshotKey(row)) || 0) + 1);
     }
     const rows = data.rows.map(row => validated({ ...row, source:'tiktok', videos_recuperees:counts.get(snapshotKey(row)) || 0 }));
-    if (rows.length || newProfiles.length) save(rows, 'real', true, newProfiles);
+    const existing = new Map(saved.map(row => [key(row),row]));
+    const changed = rows.filter(row => {
+      const previous = existing.get(key(row));
+      return !previous || Object.entries(row).some(([field,value]) => previous[field] !== value);
+    });
+    const mode = demo && !runPath && saved.length ? 'demo' : 'real';
+    if (changed.length || newProfiles.length || (demo && mode === 'real' && rows.length)) save(changed, mode, true, newProfiles);
     syncAccounts = new Map(data.accounts.map(entry => [entry.username.toLowerCase(), entry]));
     syncDates = new Map();
     for (const row of rows) {
@@ -654,14 +664,34 @@ async function refreshSync(session, runPath = '') {
       if (row.date > (syncDates.get(handle) || '')) syncDates.set(handle, row.date);
     }
     renderSyncProfiles();
-    chooseSyncAccount();
+    const selection = $('sync-account').value;
+    chooseSyncAccount(runPath ? '' : selection);
     const failures = data.accounts.filter(entry => entry.last_error);
     syncStatus.textContent = failures.length ? 'Collecte incomplète. Consulte l’état de chaque compte.' :
       rows.length ? 'Relevés actualisés.' : syncAccounts.size ? 'Les premiers relevés sont en attente.' : 'Sélectionne un compte pour commencer.';
+    const message = 'Dernière vérification à ' + syncClock.format(new Date()) + ' (heure de Paris)';
+    $('sync-read-status').textContent = message + (failures.length ? ' · Collecte incomplète' : '') + '.';
+    $('sync-read-status').hidden = false;
   } catch (error) {
     loadProfiles(local());
     throw error;
   }
+}
+
+function refreshAutomatically(runPath = '') {
+  if (!syncSession || syncBusy || document.hidden && !runPath) return;
+  if (!runPath && Date.now() - lastSyncAttempt < syncInterval) return;
+  syncBusy = true;
+  $('sync-connect').disabled = $('sync-refresh').disabled = true;
+  const session = { secret:syncSession.secret };
+  refreshSync(session, runPath).then(() => saveSyncSession(session)).catch(error => {
+    syncStatus.textContent = error.message;
+    $('sync-read-status').textContent = 'Vérification indisponible · Derniers relevés conservés.';
+    $('sync-read-status').hidden = false;
+  }).finally(() => {
+    syncBusy = false;
+    $('sync-connect').disabled = $('sync-refresh').disabled = false;
+  });
 }
 
 $('sync-open').addEventListener('click', () => {
@@ -727,11 +757,12 @@ if (tiktokResult && tiktokResult !== 'ok') {
   if (tiktokResult === 'ok' || resultUrl.hash === '#synchronisation') $('sync-open').click();
   if (syncSession) {
     const first = tiktokResult === 'ok';
-    const session = { secret:syncSession.secret };
     if (first) syncStatus.textContent = 'Autorisation reçue. Premier relevé en cours…';
-    refreshSync(session, first ? '/run' : '').then(() => saveSyncSession(session)).catch(error => { syncStatus.textContent = error.message; });
+    refreshAutomatically(first ? '/run' : '');
   }
 }
+setInterval(() => refreshAutomatically(), syncInterval);
+document.addEventListener('visibilitychange', () => refreshAutomatically());
 $('chart').addEventListener('pointermove', event => {
   if (!targets.length || event.pointerType === 'touch') return;
   const canvas = $('chart'), tip = $('tooltip');
