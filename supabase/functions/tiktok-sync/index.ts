@@ -39,7 +39,7 @@ async function db(table: string, query: Record<string,string> = {}, method = 'GE
     body:body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) throw new Error('Stockage des relevés indisponible.');
-  return response.status === 204 ? [] : await response.json();
+  return response.status === 204 || prefer.includes('return=minimal') ? [] : await response.json();
 }
 
 function tokenFields(token: { access_token:string, refresh_token:string, expires_in:number }) {
