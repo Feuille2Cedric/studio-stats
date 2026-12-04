@@ -88,13 +88,14 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
   <form id="sync-form">
     <h2 id="sync-title">Synchronisation TikTok</h2><p>Supabase collecte les chiffres toutes les heures.</p>
     <p id="sync-shared-info" class="sync-help" hidden></p>
-    <p id="sync-shared-sign-in" class="sync-help" hidden><a href="https://feuille2cedric.github.io/mes-apps/">Se connecter dans Mes Apps</a>, puis reviens ici avec le même navigateur.</p>
+    <p id="sync-shared-sign-in" class="sync-help" hidden><a href="https://feuille2cedric.github.io/mes-apps/" target="_blank" rel="noopener">Se connecter dans Mes Apps</a>, puis reviens ici avec le même navigateur.</p>
+    <p id="sync-activation-help" hidden>Ouvre le lien d’activation complet dans le navigateur où tu es connecté à Mes Apps.</p>
     <button class="btn primary" type="button" id="sync-claim" hidden>Confirmer l’association avec Mes Apps</button>
     <div id="sync-invite-result" hidden><label>Lien d’activation valable 30 minutes <input id="sync-invite-link" type="url" readonly></label></div>
-    <div class="fields" id="sync-secret-field">
+    <div class="fields" id="sync-secret-field" hidden>
       <label>Clé de synchronisation <input name="secret" type="password" minlength="32" autocomplete="off" required></label>
     </div>
-    <p class="sync-help" id="sync-key-help">Ta clé est dans <a href="https://supabase.com/dashboard/project/zmfzabvksguzbejyftey/integrations/vault/secrets" target="_blank" rel="noopener">Supabase Vault</a>, sous `studio_sync_key`.</p>
+    <p class="sync-help" id="sync-key-help" hidden>Ta clé est dans <a href="https://supabase.com/dashboard/project/zmfzabvksguzbejyftey/integrations/vault/secrets" target="_blank" rel="noopener">Supabase Vault</a>, sous `studio_sync_key`.</p>
     <p id="sync-device-info" hidden>Appareil mémorisé. Les relevés sont chargés à l’ouverture.</p>
     <ul class="sync-profiles" id="sync-profiles" aria-label="État des comptes"></ul>
     <p id="sync-status" role="status"></p>
@@ -153,6 +154,6 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
 <div id="toast" class="toast" role="status" hidden></div>
 <script src="auth/supabase.js"></script>
 <script src="auth/config.js"></script>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

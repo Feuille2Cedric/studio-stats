@@ -602,7 +602,9 @@ let deviceToken = null;
 let syncSession;
 let sharedSession = null;
 let sharedAccess = null;
-let sharedInvite = new URLSearchParams(location.hash.slice(1)).get('association');
+const inviteFromLocation = () => new URLSearchParams(location.hash.slice(1)).get('association');
+let sharedInvite = inviteFromLocation();
+let activationMode = Boolean(sharedInvite || new URLSearchParams(location.search).has('activation'));
 const authConfig = window.PERSONAL_SYNC_CONFIG;
 const sharedAuth = authConfig && window.supabase?.createClient(authConfig.url, authConfig.key, {
   auth:{ storageKey:'personal-app-auth', persistSession:true, autoRefreshToken:true, detectSessionInUrl:false },
@@ -614,7 +616,7 @@ if (!syncSession && deviceToken) syncSession = { deviceToken };
 function updateSyncControls() {
   const admin = Boolean(syncSession?.secret);
   const readsOnly = Boolean(syncSession?.deviceToken || sharedAccess);
-  const manage = !sharedInvite && (admin || syncManaging || !sharedAuth);
+  const manage = !activationMode && (admin || syncManaging || !sharedAuth);
   const needsKey = !admin && manage;
   syncForm.elements.secret.required = needsKey;
   $('sync-secret-field').hidden = $('sync-key-help').hidden = !needsKey;
@@ -625,8 +627,9 @@ function updateSyncControls() {
   $('sync-shared-info').textContent = sharedAccess ? 'Connecté avec ton compte Mes Apps.' : sharedInvite && sharedSession ?
     'Ce lien associera Studio Stats au compte Mes Apps ' + sharedSession.email + '.' :
     sharedAccess === false ? 'La première association nécessite un lien d’activation.' : 'Vérification de la connexion Mes Apps…';
-  $('sync-shared-sign-in').hidden = !sharedAuth || Boolean(sharedSession);
-  $('sync-manage').hidden = manage || Boolean(sharedInvite);
+  $('sync-shared-sign-in').hidden = !sharedAuth || Boolean(sharedSession) || activationMode && !sharedInvite;
+  $('sync-manage').hidden = manage || activationMode;
+  $('sync-activation-help').hidden = !activationMode || Boolean(sharedInvite);
   $('sync-manage').textContent = !readsOnly && !sharedSession ? 'J’ai une clé de synchronisation' : 'Administrer les comptes';
   $('sync-remember').hidden = !manage || Boolean(deviceToken);
   $('sync-link').hidden = !manage || !sharedSession || sharedAccess === true;
@@ -746,7 +749,7 @@ async function refreshSync(session, runPath = '') {
 }
 
 function refreshAutomatically(runPath = '') {
-  if (sharedInvite) return;
+  if (activationMode) return;
   const session = syncSession?.secret ? syncSession :
     (sharedSession && sharedAccess !== false ? sharedSession : syncSession);
   if (!session || syncBusy || document.hidden && !runPath) return;
@@ -796,7 +799,12 @@ $('sync-claim').addEventListener('click', async () => {
   try {
     await syncRequest(sharedSession, '/sso/claim', { invitation:sharedInvite });
     sharedInvite = null;
-    history.replaceState(null, '', location.pathname + location.search + '#synchronisation');
+    activationMode = false;
+    syncManaging = false;
+    const url = new URL(location.href);
+    url.searchParams.delete('activation');
+    url.hash = 'synchronisation';
+    history.replaceState(null, '', url);
     await refreshSync(sharedSession);
     syncStatus.textContent = 'Compte Mes Apps associé. Tes relevés sont disponibles.';
   } catch (error) { syncStatus.textContent = error.message; }
@@ -869,6 +877,16 @@ syncForm.addEventListener('submit', async event => {
 });
 
 const resultUrl = new URL(location.href);
+window.addEventListener('hashchange', () => {
+  const invitation = inviteFromLocation();
+  if (!invitation) return;
+  sharedInvite = invitation;
+  activationMode = true;
+  syncManaging = false;
+  syncForm.elements.secret.value = '';
+  syncStatus.textContent = '';
+  $('sync-open').click();
+});
 const tiktokResult = resultUrl.searchParams.get('tiktok');
 if (tiktokResult) {
   resultUrl.searchParams.delete('tiktok');
@@ -890,7 +908,7 @@ if (tiktokResult && tiktokResult !== 'ok') {
   })[tiktokResult] || 'La connexion TikTok n’a pas abouti.';
   $('sync-open').click();
 } else {
-  if (tiktokResult === 'ok' || resultUrl.hash === '#synchronisation' || sharedInvite) $('sync-open').click();
+  if (tiktokResult === 'ok' || resultUrl.hash === '#synchronisation' || activationMode) $('sync-open').click();
   if (syncSession) {
     const first = tiktokResult === 'ok';
     if (first) syncStatus.textContent = 'Autorisation reçue. Premier relevé en cours…';
