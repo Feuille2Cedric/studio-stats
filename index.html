@@ -84,19 +84,23 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
     <div class="dialog-actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary">Ajouter</button></div>
   </form>
 </dialog>
-<dialog id="sync-dialog">
+<dialog id="sync-dialog" aria-labelledby="sync-title">
   <form id="sync-form">
-    <h2>Synchronisation TikTok</h2><p>Autorise chaque compte une fois sur TikTok. Les relevés suivants sont collectés automatiquement.</p>
+    <h2 id="sync-title">Synchronisation TikTok</h2><p>Supabase collecte les chiffres toutes les heures.</p>
     <div class="fields" id="sync-secret-field">
       <label>Clé de synchronisation <input name="secret" type="password" minlength="32" autocomplete="off" required></label>
     </div>
     <p class="sync-help" id="sync-key-help">Ta clé est dans <a href="https://supabase.com/dashboard/project/zmfzabvksguzbejyftey/integrations/vault/secrets" target="_blank" rel="noopener">Supabase Vault</a>, sous `studio_sync_key`.</p>
+    <p id="sync-device-info" hidden>Appareil mémorisé. Les relevés sont chargés à l’ouverture.</p>
     <ul class="sync-profiles" id="sync-profiles" aria-label="État des comptes"></ul>
     <p id="sync-status" role="status"></p>
     <label for="sync-account">Compte TikTok à autoriser</label>
     <select class="select" id="sync-account"></select>
     <p id="sync-expected"></p>
     <div class="dialog-actions">
+      <button type="button" class="btn" id="sync-manage" hidden>Administrer les comptes</button>
+      <button type="button" class="btn" id="sync-forget" hidden>Oublier cet appareil</button>
+      <button class="btn" id="sync-remember" type="submit" value="remember">Se souvenir de cet appareil</button>
       <button type="button" class="btn" data-close>Fermer</button><button class="btn" id="sync-refresh" type="submit" value="refresh">Actualiser les relevés</button><button class="btn primary" id="sync-connect" type="submit" value="connect">Autoriser sur TikTok</button>
     </div>
   </form>
@@ -140,6 +144,6 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
   </form>
 </dialog>
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

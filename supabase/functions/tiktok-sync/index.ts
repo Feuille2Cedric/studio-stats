@@ -31,6 +31,24 @@ async function equal(left: string, right: string) {
   return a.reduce((difference, byte, i) => difference | (byte ^ b[i]), 0) === 0;
 }
 
+function deviceSignature(payload: string) {
+  const encoder = new TextEncoder();
+  return crypto.subtle.importKey('raw', encoder.encode(secret), { name:'HMAC', hash:'SHA-256' }, false, ['sign'])
+    .then(key => crypto.subtle.sign('HMAC', key, encoder.encode(payload)))
+    .then(signature => Array.from(new Uint8Array(signature), byte => byte.toString(16).padStart(2,'0')).join(''));
+}
+
+async function newDeviceToken() {
+  const expiresAt = Math.floor(Date.now() / 1000) + 365 * 86400;
+  const payload = 'studio-read-v1.' + expiresAt + '.' + crypto.randomUUID();
+  return { token:payload + '.' + await deviceSignature(payload), expiresAt };
+}
+
+async function validDeviceToken(header: string) {
+  const match = /^Bearer (studio-read-v1\.(\d{10})\.[a-f0-9-]{36})\.([a-f0-9]{64})$/.exec(header);
+  return match && Number(match[2]) > Date.now() / 1000 && await equal(match[3], await deviceSignature(match[1]));
+}
+
 async function db(table: string, query: Record<string,string> = {}, method = 'GET', body?: unknown, prefer = 'return=representation') {
   const url = project + '/rest/v1/' + table + '?' + new URLSearchParams(query);
   const response = await fetch(url, {
@@ -151,14 +169,20 @@ Deno.serve(async request => {
   if (request.method === 'OPTIONS') return new Response(null,{ status:204, headers:accessHeaders });
   if (!project || !service || !credentials.key || !credentials.secret || secret.length < 32) return json({ error:'Serveur de synchronisation non configuré.' },503);
   if (request.method === 'GET' && url.pathname.endsWith('/callback')) return complete(url);
-  if (!(await equal(request.headers.get('Authorization') || '', 'Bearer ' + secret))) return json({ error:'Clé de synchronisation invalide.' },401);
+  const authorization = request.headers.get('Authorization') || '';
+  const admin = await equal(authorization, 'Bearer ' + secret);
+  const read = request.method === 'GET' && url.pathname.endsWith('/records');
+  if (!admin && !(read && await validDeviceToken(authorization))) {
+    return json({ error:'Accès de synchronisation invalide ou expiré.' },401);
+  }
   try {
+    if (request.method === 'POST' && url.pathname.endsWith('/device')) return json(await newDeviceToken());
     if (request.method === 'POST' && url.pathname.endsWith('/connect')) {
       const data = await request.json();
       return await start(typeof data.username === 'string' ? data.username : '');
     }
     if (request.method === 'POST' && url.pathname.endsWith('/run')) return json(await sync(url.searchParams.get('force') === '1'));
-    if (request.method === 'GET' && url.pathname.endsWith('/records')) {
+    if (read) {
       const since = calendar.format(new Date(Date.now() - 34 * 86400000));
       const [accounts, sets] = await Promise.all([
         db(accountTable, { select:'username,last_error' }),

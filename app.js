@@ -568,6 +568,7 @@ $('template').addEventListener('click', () => download([], 'studio-stats-modele.
 $('export').addEventListener('click', () => download([...saved].sort(byDate), 'studio-stats-releves.csv'));
 
 const syncSessionKey = 'studio-tiktok-sync-session';
+const syncDeviceKey = 'studio-tiktok-read-device';
 const syncEndpoint = 'https://zmfzabvksguzbejyftey.supabase.co/functions/v1/tiktok-sync';
 const syncInterval = 5 * 60 * 1000;
 const syncClock = new Intl.DateTimeFormat('fr-FR', { timeZone:'Europe/Paris', hour:'2-digit', minute:'2-digit' });
@@ -577,8 +578,28 @@ let lastSyncAttempt = 0;
 let syncAccounts = null;
 let syncDates = new Map();
 let syncBusy = false;
+let syncManaging = false;
+let deviceToken = null;
 let syncSession;
 try { syncSession = JSON.parse(sessionStorage.getItem(syncSessionKey) || 'null'); } catch { syncSession = null; }
+try { deviceToken = localStorage.getItem(syncDeviceKey); } catch { /* The browser may block persistent storage. */ }
+if (!syncSession && deviceToken) syncSession = { deviceToken };
+
+function updateSyncControls() {
+  const admin = Boolean(syncSession?.secret);
+  const readsOnly = Boolean(syncSession?.deviceToken);
+  const needsKey = !admin && (!readsOnly || syncManaging);
+  syncForm.elements.secret.required = needsKey;
+  $('sync-secret-field').hidden = $('sync-key-help').hidden = !needsKey;
+  const manage = !readsOnly || syncManaging;
+  for (const id of ['sync-account','sync-expected','sync-connect']) $(id).hidden = !manage;
+  syncForm.querySelector('label[for="sync-account"]').hidden = !manage;
+  $('sync-device-info').hidden = $('sync-forget').hidden = !deviceToken;
+  $('sync-manage').hidden = !readsOnly || syncManaging;
+  $('sync-remember').hidden = Boolean(deviceToken);
+  $('sync-refresh').textContent = readsOnly && !syncManaging ? 'Charger les relevés' : 'Actualiser les relevés';
+  for (const id of ['sync-connect','sync-refresh','sync-remember','sync-forget','sync-manage']) $(id).disabled = syncBusy;
+}
 
 function chooseSyncAccount(preferred) {
   const select = $('sync-account');
@@ -607,24 +628,32 @@ function renderSyncProfiles() {
 }
 
 function saveSyncSession(session) {
-  sessionStorage.setItem(syncSessionKey, JSON.stringify(session));
+  if (session.secret) sessionStorage.setItem(syncSessionKey, JSON.stringify(session));
+  else sessionStorage.removeItem(syncSessionKey);
   syncSession = session;
+  syncManaging = false;
   syncForm.elements.secret.value = '';
-  syncForm.elements.secret.required = false;
-  $('sync-secret-field').hidden = $('sync-key-help').hidden = true;
+  updateSyncControls();
 }
 
 async function syncRequest(session, path, body) {
-  const headers = { Authorization:'Bearer ' + session.secret };
+  const headers = { Authorization:'Bearer ' + (session.secret || session.deviceToken) };
   if (body) headers['Content-Type'] = 'application/json';
   const response = await fetch(syncEndpoint + path, { method:body ? 'POST' : 'GET', headers, body:body ? JSON.stringify(body) : undefined });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {
     if (response.status === 401) {
-      syncSession = null;
-      sessionStorage.removeItem(syncSessionKey);
-      syncForm.elements.secret.required = true;
-      $('sync-secret-field').hidden = $('sync-key-help').hidden = false;
+      if (session.deviceToken && session.deviceToken === deviceToken) {
+        localStorage.removeItem(syncDeviceKey);
+        deviceToken = null;
+      }
+      if (session.secret && session.secret === syncSession?.secret) {
+        sessionStorage.removeItem(syncSessionKey);
+        syncSession = deviceToken ? { deviceToken } : null;
+      } else if (session.deviceToken && session.deviceToken === syncSession?.deviceToken) {
+        syncSession = null;
+      }
+      updateSyncControls();
     }
     throw new Error(result?.error || 'Serveur de relevés indisponible.');
   }
@@ -682,38 +711,60 @@ function refreshAutomatically(runPath = '') {
   if (!syncSession || syncBusy || document.hidden && !runPath) return;
   if (!runPath && Date.now() - lastSyncAttempt < syncInterval) return;
   syncBusy = true;
-  $('sync-connect').disabled = $('sync-refresh').disabled = true;
-  const session = { secret:syncSession.secret };
-  refreshSync(session, runPath).then(() => saveSyncSession(session)).catch(error => {
+  updateSyncControls();
+  const session = syncSession.secret ? { secret:syncSession.secret } : { deviceToken:syncSession.deviceToken };
+  refreshSync(session, runPath).then(() => {
+    if (session.secret) saveSyncSession(session);
+  }).catch(error => {
     syncStatus.textContent = error.message;
     $('sync-read-status').textContent = 'Vérification indisponible · Derniers relevés conservés.';
     $('sync-read-status').hidden = false;
   }).finally(() => {
     syncBusy = false;
-    $('sync-connect').disabled = $('sync-refresh').disabled = false;
+    updateSyncControls();
   });
 }
 
 $('sync-open').addEventListener('click', () => {
-  syncForm.elements.secret.required = !syncSession;
-  $('sync-secret-field').hidden = $('sync-key-help').hidden = Boolean(syncSession);
+  updateSyncControls();
   renderSyncProfiles();
   chooseSyncAccount(syncSession?.pending || account);
   if (!$('sync-dialog').open) $('sync-dialog').showModal();
 });
 $('sync-account').addEventListener('change', updateSyncAccount);
+$('sync-manage').addEventListener('click', () => {
+  syncManaging = true;
+  updateSyncControls();
+  syncForm.elements.secret.focus();
+});
+$('sync-forget').addEventListener('click', () => {
+  localStorage.removeItem(syncDeviceKey);
+  sessionStorage.removeItem(syncSessionKey);
+  deviceToken = syncSession = null;
+  syncManaging = false;
+  syncStatus.textContent = 'Accès mémorisé retiré de ce navigateur.';
+  updateSyncControls();
+});
 syncForm.addEventListener('submit', async event => {
   event.preventDefault();
   if (syncBusy) return;
-  const connect = event.submitter?.value === 'connect';
+  const action = event.submitter?.value || 'refresh';
   syncBusy = true;
-  $('sync-connect').disabled = $('sync-refresh').disabled = true;
+  updateSyncControls();
   syncStatus.textContent = 'Connexion au serveur…';
   try {
     const secret = syncSession?.secret || syncForm.elements.secret.value.trim();
-    if (secret.length < 32) throw new Error('Saisis la clé de synchronisation de Studio Stats.');
-    const session = { secret };
-    if (connect) {
+    const session = secret.length >= 32 ? { secret } : syncSession;
+    if (!session || action !== 'refresh' && !session.secret) throw new Error('Saisis la clé de synchronisation de Studio Stats.');
+    if (action === 'remember') {
+      const { token } = await syncRequest(session, '/device', {});
+      if (typeof token !== 'string' || !token.startsWith('studio-read-v1.')) throw new Error('Accès appareil inattendu.');
+      await refreshSync({ deviceToken:token });
+      localStorage.setItem(syncDeviceKey, token);
+      deviceToken = token;
+      saveSyncSession({ deviceToken });
+      syncStatus.textContent = 'Appareil mémorisé.';
+    } else if (action === 'connect') {
       const username = $('sync-account').value;
       const {authorize} = await syncRequest(session, '/connect', { username });
       const url = new URL(authorize);
@@ -722,13 +773,13 @@ syncForm.addEventListener('submit', async event => {
       saveSyncSession({ ...session, pending:username });
       location.assign(url.href);
     } else {
-      await refreshSync(session, '/run?force=1');
+      await refreshSync(session, session.secret ? '/run?force=1' : '');
       saveSyncSession(session);
     }
   } catch (error) { syncStatus.textContent = error.message; }
   finally {
     syncBusy = false;
-    $('sync-connect').disabled = $('sync-refresh').disabled = false;
+    updateSyncControls();
   }
 });
 
@@ -758,7 +809,7 @@ if (tiktokResult && tiktokResult !== 'ok') {
   if (syncSession) {
     const first = tiktokResult === 'ok';
     if (first) syncStatus.textContent = 'Autorisation reçue. Premier relevé en cours…';
-    refreshAutomatically(first ? '/run' : '');
+    refreshAutomatically(first && syncSession.secret ? '/run' : '');
   }
 }
 setInterval(() => refreshAutomatically(), syncInterval);
