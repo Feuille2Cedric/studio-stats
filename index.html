@@ -6,74 +6,68 @@
 <meta name="description" content="Tableau de bord TikTok pour Feuille2Cedric et Histoire2Cinema.">
 <title>Studio Stats — Tableau de bord TikTok</title>
 <link rel="icon" type="image/png" href="icon.png">
-<style>
-:root{color-scheme:dark;--base:#101115;--side:#14151b;--panel:#191a22;--line:#2b2d38;--text:#f4f3fa;--muted:#a9a9ba;--purple:#ac98ff;--green:#60e0b0;--yellow:#f9d38c;--active:#27223e;font-family:"Inter","Segoe UI",sans-serif;font-size:16px}
-*{box-sizing:border-box}body{margin:0;background:var(--base);color:var(--text)}button,input,select{font:inherit}button{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--purple);outline-offset:3px}button:disabled{opacity:.55;cursor:default}
-.layout{display:grid;grid-template-columns:244px minmax(0,1fr);min-height:100vh}
-aside{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:27px 19px 22px;gap:34px}
-.brand{display:flex;align-items:center;gap:12px;padding:0 6px}.brand-icon{width:37px;height:37px;display:grid;place-items:center;background:var(--purple);border-radius:11px;color:#171126;font-weight:900;font-size:23px}.brand strong{display:block;font-size:17px;letter-spacing:-.3px}.brand small{color:var(--muted);font-size:12px}
-.nav-label{padding:0 9px;margin:0 0 10px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-nav{display:grid;gap:7px}.account{border:1px solid transparent;color:var(--muted);border-radius:10px;background:transparent;text-align:left;padding:9px;display:flex;align-items:center;gap:9px;font-size:14px;min-height:45px;font-weight:600}.account:hover,.account[aria-pressed=true]{background:var(--active);color:#e2d9ff;border-color:#393053}.avatar{display:grid;place-items:center;border-radius:8px;width:27px;height:27px;flex:none;background:#38304f;color:#d4c5ff;font-size:12px;font-weight:800}.avatar.cinema{background:#1b3d37;color:var(--green)}.avatar.all{background:#352957;color:#d4c5ff;font-size:17px}
-.local{margin-top:auto;border-top:1px solid var(--line);padding:17px 7px 0;color:var(--muted);font-size:13px;line-height:1.55}.local strong{display:block;color:var(--text);font-size:13px}.local strong:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:8px}
-.workspace{min-width:0}.topbar{height:67px;display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid var(--line);padding:0 33px;color:var(--muted);font-size:14px}.topbar strong{color:var(--text);font-weight:550}.actions{display:flex;gap:9px;flex-wrap:wrap}
-.btn{border:1px solid #373948;background:#22232e;color:var(--text);border-radius:9px;padding:9px 13px;font-size:14px;font-weight:650;white-space:nowrap;display:inline-flex;align-items:center;gap:8px;justify-content:center}.btn:hover{border-color:var(--purple)}.primary{background:var(--purple);color:#181127;border-color:var(--purple)}.primary:hover{background:#c2b3ff}.icon{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;flex:none}
-main{padding:30px 33px 40px;max-width:1530px;margin:auto}.intro{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:19px}.intro h1{font-size:clamp(2rem,4vw,2.7rem);line-height:1.05;letter-spacing:-.05em;margin:0 0 9px}.intro p{margin:0;color:var(--muted);font-size:15px}.ranges{display:flex;gap:2px;background:#1a1b24;border:1px solid var(--line);border-radius:9px;padding:4px;white-space:nowrap}.ranges button{border:0;background:transparent;color:var(--muted);font-size:13px;font-weight:650;border-radius:6px;padding:7px 11px}.ranges button[aria-pressed=true]{background:#37304e;color:#e5ddff}.ranges button:hover{color:var(--text)}
-.banner{display:flex;gap:10px;justify-content:space-between;align-items:center;background:#262139;border:1px solid #3c3258;color:#ded3ff;border-radius:10px;padding:9px 13px;margin:0 0 19px;font-size:13px;line-height:1.45}.banner span{display:inline-flex;align-items:center;gap:8px}.banner button{background:transparent;color:#e5dbff;border:0;text-decoration:underline;text-underline-offset:3px;font-size:13px;padding:4px;white-space:nowrap}
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:15px}.card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px}.card{padding:15px;min-width:0}.metric{display:flex;gap:9px;align-items:center;font-size:14px;color:#c7c6d3;font-weight:600}.chip{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:#312846;color:#c9b8ff}.chip.green{background:#1d3733;color:var(--green)}.chip.orange{background:#3b3030;color:#ffb19a}.chip.blue{background:#273249;color:#a8bfff}.metric-value{font-size:clamp(1.45rem,2.55vw,2.05rem);font-weight:750;line-height:1.2;letter-spacing:-.04em;margin:12px 0 6px;overflow-wrap:anywhere}.sub{color:var(--muted);font-size:12px;line-height:1.45}.trend{color:var(--green);font-weight:700}.trend.down{color:#ff9b9b}
-.chart-panel{padding:17px 18px 12px;margin-bottom:15px}.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.panel h2{margin:0 0 4px;font-size:19px;letter-spacing:-.025em}.panel p{margin:0;color:var(--muted);font-size:13px;line-height:1.45}.select{background:#22232e;color:var(--text);border:1px solid #373948;border-radius:8px;padding:8px 10px;font-size:13px;max-width:100%}.legend{margin-top:13px;display:flex;gap:17px;flex-wrap:wrap;color:#c7c6d3;font-size:13px}.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
-.plot{position:relative;margin-top:8px}.plot canvas{display:block;width:100%;height:235px}.chart-empty{position:absolute;inset:15px 0;display:grid;place-items:center;color:var(--muted);font-size:14px;text-align:center;padding:12px;background:var(--panel)}[hidden]{display:none!important}.tooltip{position:absolute;pointer-events:none;background:#252534;border:1px solid #45435b;padding:8px 11px;border-radius:8px;color:var(--text);font-size:12px;line-height:1.6;white-space:pre;max-width:100%}
-.table-panel{padding:17px 18px 5px;margin-bottom:15px}.table-scroll{overflow:auto;margin-top:12px}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap;font-size:14px}th,td{padding:11px 9px;border-top:1px solid var(--line)}th{font-size:12px;color:var(--muted);font-weight:650}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}td .avatar{display:inline-grid;margin-right:8px;vertical-align:middle}.row-edit{padding:5px 8px;font-size:12px}.table-foot{padding:8px 0}.table-foot .btn{font-size:13px}.bar{height:3px;margin-top:5px;background:var(--purple);border-radius:4px;min-width:0}.panel-head .actions{justify-content:flex-end}
-dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);background:var(--panel);color:var(--text);border:1px solid #454357;border-radius:15px;padding:22px}dialog::backdrop{background:#08090ccc}dialog h2{margin:0 0 8px}dialog p{color:var(--muted);line-height:1.55;font-size:14px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:13px}.fields label{display:grid;gap:6px;font-size:14px;font-weight:600}.fields input,.fields select,input[type=file]{min-width:0;padding:9px;color:var(--text);background:#22232e;border:1px solid #393a48;border-radius:8px;width:100%;font-size:14px}.dialog-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:9px;margin-top:18px}.error{color:#ffaeae!important}.toast{position:fixed;bottom:15px;right:17px;z-index:2;background:#27233a;border:1px solid #55466f;border-radius:10px;padding:12px 15px;max-width:calc(100% - 34px);font-size:14px}
-@media(max-width:1100px){.layout{grid-template-columns:211px minmax(0,1fr)}aside{padding-inline:13px}.topbar,main{padding-inline:21px}}
-@media(max-width:800px){.layout{display:block}aside{padding:13px 15px;gap:12px;border-right:0;border-bottom:1px solid var(--line)}.nav-label,.local{display:none}nav{display:flex;flex-wrap:wrap;gap:4px}.account{padding:5px 7px;min-height:37px}.topbar{height:auto;min-height:53px;padding:8px 15px}main{padding:20px 15px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:470px){.topbar>div:first-child{display:none}.topbar{justify-content:flex-end}.intro{display:grid;align-items:start}.ranges{justify-self:start}.banner{align-items:flex-start}.banner button{white-space:normal;text-align:right}.chart-panel,.table-panel{padding-inline:12px}.card{padding:11px}.plot canvas{height:200px}}
-.account{width:100%;min-width:0}.account span:last-child{overflow:hidden;text-overflow:ellipsis}.account-add{width:100%;margin-top:10px;background:transparent;color:var(--muted)}
-.account-mark{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}.account-dot{width:8px;height:8px;border-radius:50%;background:var(--account);display:inline-block;flex:none}
-.account-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px;margin-bottom:16px}
-.account-tile{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--account);border-radius:11px;color:var(--text);padding:11px 13px;text-align:left;min-width:0}.account-tile:hover{border-color:var(--account)}.account-tile strong{display:block;overflow-wrap:anywhere;font-size:15px}.account-tile small{display:block;color:var(--muted);margin-top:5px;font-size:13px}
-.account-intro{border-left:3px solid var(--account);padding-left:14px}.account-intro .handle{display:block;color:var(--account);font-weight:650;margin-bottom:6px}.nav-label{display:block}@media(max-width:800px){nav .account{width:auto}.account-add{width:auto;margin:8px 0 0}.nav-label{display:none}}
-.site-links{display:flex;flex-wrap:wrap;gap:12px;padding:8px 0}.site-links a{color:var(--muted);font-size:13px;text-underline-offset:3px}
-#sync-read-status{color:var(--muted);font-size:13px;margin:-8px 0 16px}
-.sync-profiles{list-style:none;padding:0;margin:16px 0}.sync-profiles li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}.sync-profiles .sub{text-align:right}.sync-help a{color:var(--purple)}
-</style>
+<meta name="theme-color" content="#f6f5f9">
+<link rel="stylesheet" href="dashboard.css?v=1">
 </head>
 <body>
+<header class="topbar">
+  <a class="brand" href="#apercu"><img src="icon.png" alt="" width="34" height="34"><span>Studio Stats<small>TikTok</small></span></a>
+  <div class="header-actions">
+    <button class="btn sync-button" id="sync-open"><span class="sync-light" aria-hidden="true"></span>Synchronisation</button>
+    <details class="tool-menu" id="tool-menu"><summary class="btn">Outils <span aria-hidden="true">⌄</span></summary>
+      <div class="tool-list">
+        <button id="add" type="button">Nouveau relevé</button>
+        <button id="add-video" type="button">Relevé vidéo</button>
+        <button id="add-account" type="button">Ajouter un compte</button>
+        <button id="import" type="button">Importer un CSV</button>
+        <button id="export" type="button">Exporter le CSV</button>
+        <button id="demo-toggle" type="button"></button>
+      </div>
+    </details>
+  </div>
+</header>
 <div class="layout">
-  <aside>
-    <div class="brand"><div class="brand-icon" aria-hidden="true">▥</div><div><strong>Studio Stats</strong><small>Suivi TikTok</small></div></div>
-    <div><p class="nav-label">Comptes</p><nav aria-label="Comptes TikTok" id="accounts"></nav><button class="btn account-add" id="add-account">+ Ajouter un compte</button></div>
-    <div class="local"><strong>Stockage local</strong>Les relevés restent dans ce navigateur.</div>
+  <aside class="sidebar">
+    <p class="nav-label">Comptes</p>
+    <nav class="accounts" aria-label="Comptes TikTok" id="accounts"></nav>
+    <nav class="section-nav" aria-label="Sections">
+      <a href="#apercu">Aperçu</a><a href="#videos">Vidéos</a><a href="#evolution">Évolution</a><a href="#historique">Historique</a>
+    </nav>
   </aside>
-  <div class="workspace">
-    <header class="topbar"><div>Studio Stats <span aria-hidden="true">/</span> <strong>Statistiques</strong></div><div class="actions">
-      <button class="btn" id="sync-open">Synchronisation</button><button class="btn" id="import">Importer un CSV</button><button class="btn primary" id="add">+ Nouveau relevé</button>
-    </div></header>
-    <main>
-      <div class="intro"><div id="account-intro"><span class="handle" id="profile-handle" hidden></span><h1 id="page-title"></h1><p id="subtitle"></p></div><div class="ranges" id="ranges" role="group" aria-label="Période"></div></div>
-      <div class="banner" id="demo-banner"><span id="demo-message"></span><button id="demo-toggle"></button></div>
-      <p id="sync-read-status" role="status" hidden></p>
+  <main>
+    <section class="hero" id="apercu" aria-labelledby="page-title">
+      <div class="intro">
+        <div id="account-intro"><h1 id="page-title"></h1><p id="subtitle"></p></div>
+        <p id="sync-read-status" class="sync-status" role="status" hidden></p>
+      </div>
+      <div class="banner" id="demo-banner"><span id="demo-message"></span></div>
       <section id="account-strip" class="account-strip" aria-label="Aperçu par compte"></section>
       <section class="stats" id="stats" aria-label="Indicateurs"></section>
-      <section class="panel chart-panel" aria-labelledby="chart-title">
-        <div class="panel-head"><div><h2 id="chart-title">Évolution des performances</h2><p id="chart-note"></p></div><select class="select" id="chart-metric" aria-label="Indicateur du graphique"></select></div>
-        <div class="legend" id="legend"></div>
-        <div class="plot"><canvas id="chart" role="img"></canvas><div class="chart-empty" id="chart-empty" hidden></div><div class="tooltip" id="tooltip" hidden></div></div>
-      </section>
-      <section class="panel table-panel" aria-labelledby="videos-title">
-        <div class="panel-head"><div><h2 id="videos-title">Vidéos</h2><p id="videos-note"></p></div><div class="actions"><select class="select" id="video-period" aria-label="Date de publication"><option value="recent">30 derniers jours</option><option value="older">Anciennes vidéos</option><option value="undated">Date inconnue</option><option value="all">Toutes les vidéos</option></select><select class="select" id="video-source" aria-label="Source du classement" hidden><option value="tiktok">Dernier relevé TikTok</option><option value="local">Saisies et CSV</option></select><select class="select" id="video-sort" aria-label="Trier les vidéos"></select><button class="btn" id="add-video">+ Relevé vidéo</button></div></div>
-        <div class="table-scroll" tabindex="0" role="region" aria-label="Classement des vidéos">
-          <table><thead><tr><th scope="col">Vidéo</th><th scope="col">Compte</th><th scope="col" class="num">Vues</th><th scope="col" class="num">+24 h</th><th scope="col" class="num">J’aime</th><th scope="col" class="num">Commentaires</th><th scope="col" class="num">Partages</th><th scope="col" class="num">Favoris</th><th scope="col" class="num">Engagement*</th><th scope="col">Relevé</th><th scope="col"><span class="video-edit-head"></span></th></tr></thead><tbody id="video-rows"></tbody></table>
-        </div><div class="table-foot"><button class="btn" id="more-videos" hidden>Afficher plus</button></div>
-      </section>
-      <section class="panel table-panel" aria-labelledby="history-title">
-        <div class="panel-head"><div><h2 id="history-title">Historique des relevés</h2><p id="history-note"></p></div><button class="btn" id="export">Exporter le CSV</button></div>
-        <div class="table-scroll" tabindex="0" role="region" aria-label="Tableau des relevés">
-          <table><thead><tr><th scope="col">Compte</th><th scope="col">Date</th><th scope="col" class="num">Abonnés</th><th scope="col" class="num">Vues</th><th scope="col" class="num">J’aime</th><th scope="col" class="num">Vidéos</th><th scope="col" class="num">+24 h</th><th scope="col" class="num">Partages</th><th scope="col"><span id="edit-head"></span></th></tr></thead><tbody id="rows"></tbody></table>
-        </div><div class="table-foot"><button class="btn" id="more" hidden>Afficher plus</button></div>
-      </section>
-      <footer class="site-links"><a href="conditions.html">Conditions d’utilisation</a><a href="confidentialite.html">Confidentialité</a></footer>
-    </main>
-  </div>
+    </section>
+    <section class="panel videos-panel" id="videos" aria-labelledby="videos-title">
+      <div class="panel-head"><div><h2 id="videos-title">Vidéos</h2><p id="videos-note" role="status"></p></div></div>
+      <div class="video-filters">
+        <label class="video-search">Recherche <input class="select" type="search" id="video-search" placeholder="Titre d’une vidéo"></label>
+        <label>Période <select class="select" id="video-period" aria-label="Date de publication"><option value="recent">30 derniers jours</option><option value="older">Anciennes vidéos</option><option value="undated">Date inconnue</option><option value="all">Toutes les vidéos</option></select></label>
+        <label>Trier <select class="select" id="video-sort" aria-label="Trier les vidéos"></select></label>
+        <select class="select" id="video-source" aria-label="Source du classement" hidden><option value="tiktok">Dernier relevé TikTok</option><option value="local">Saisies et CSV</option></select>
+      </div>
+      <ul class="video-list" id="video-rows" aria-label="Classement des vidéos"></ul>
+      <div class="table-foot"><button class="btn" id="more-videos" hidden>Afficher plus de vidéos</button></div>
+    </section>
+    <section class="panel chart-panel" id="evolution" aria-labelledby="chart-title">
+      <div class="panel-head"><div><h2 id="chart-title">Évolution</h2><p id="chart-note"></p></div><select class="select" id="chart-metric" aria-label="Indicateur du graphique"></select></div>
+      <div class="chart-controls"><div class="legend" id="legend"></div><div class="ranges" id="ranges" role="group" aria-label="Période des relevés"></div></div>
+      <div class="plot"><canvas id="chart" role="img"></canvas><div class="chart-empty" id="chart-empty" hidden></div><div class="tooltip" id="tooltip" hidden></div></div>
+    </section>
+    <section class="panel table-panel" id="historique" aria-labelledby="history-title">
+      <div class="panel-head"><div><h2 id="history-title">Historique des relevés</h2><p id="history-note"></p></div></div>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Tableau des relevés">
+        <table><thead><tr><th scope="col">Compte</th><th scope="col">Date</th><th scope="col" class="num">Abonnés</th><th scope="col" class="num">Vues</th><th scope="col" class="num">J’aime</th><th scope="col" class="num">Vidéos</th><th scope="col" class="num">+24 h</th><th scope="col" class="num">Partages</th><th scope="col"><span id="edit-head"></span></th></tr></thead><tbody id="rows"></tbody></table>
+      </div><div class="table-foot"><button class="btn" id="more" hidden>Afficher plus de relevés</button></div>
+    </section>
+    <footer class="site-links"><a href="conditions.html">Conditions d’utilisation</a><a href="confidentialite.html">Confidentialité</a></footer>
+  </main>
 </div>
 <dialog id="account-dialog">
   <form id="account-form">
@@ -154,6 +148,6 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
 <div id="toast" class="toast" role="status" hidden></div>
 <script src="auth/supabase.js"></script>
 <script src="auth/config.js"></script>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

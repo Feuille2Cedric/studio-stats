@@ -37,7 +37,8 @@ let demo = preference ? preference === 'demo' : !saved.length;
 let account = '';
 let range = 30;
 let historyLimit = 8;
-let videoLimit = 8;
+const initialVideoLimit = 6;
+let videoLimit = initialVideoLimit;
 let toastTimer;
 let targets = [];
 let currentVideo;
@@ -204,32 +205,44 @@ function renderVideos(rows) {
   });
   const sort = $('video-sort').value;
   const period = $('video-period').value;
+  const search = text => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  const query = search($('video-search').value.trim());
   const cutoff = iso(Date.parse(today()) - 29 * day);
   const list = [...byVideo.values()].filter(row => {
+    if (query && !search(row.titre).includes(query)) return false;
     if (period === 'all') return true;
     if (period === 'undated') return !row.publie_le;
     if (!row.publie_le) return false;
     const recent = publicationDate.format(row.publie_le * 1000) >= cutoff;
     return period === 'recent' ? recent : !recent;
   }).sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1) || (b.publie_le ?? 0) - (a.publie_le ?? 0) || byDate(b, a));
-  const max = list[0]?.[sort] || 1;
   const mixed = selected.some(row => row.source !== 'tiktok');
-  const description = manual ? 'Saisies et imports CSV' :
-    latestSync.size ? (mixed ? 'Relevés TikTok et vidéos des comptes non synchronisés' : 'Dernier relevé TikTok') : 'Dernier relevé de chaque vidéo';
-  $('videos-note').textContent = list.length ? number(list.length) + ' vidéos · ' + description + '. * Interactions disponibles divisées par les vues.' :
-    (byVideo.size ? 'Aucune vidéo dans cette période. Utilise le filtre pour consulter les autres vidéos.' : 'Ajoute un relevé vidéo ou importe le tableau de tes plans.');
-  document.querySelector('.video-edit-head').textContent = demo ? '' : 'Action';
+  const description = manual ? 'Saisies et imports CSV' : latestSync.size && !mixed ? 'Dernier relevé TikTok' : 'Dernier relevé par vidéo';
+  $('videos-note').textContent = list.length ? number(list.length) + (list.length === 1 ? ' vidéo · ' : ' vidéos · ') + description :
+    (byVideo.size ? 'Aucune vidéo pour ces filtres.' : 'Ajoute un relevé vidéo ou importe un CSV depuis Outils.');
   $('video-rows').innerHTML = list.slice(0, videoLimit).map(row => {
-    const cols = [...videoFields,'engagement'].map(field => {
+    const metrics = fields => fields.map(field => {
       const value = row[field];
       const display = field === 'engagement' && value != null ? format.format(Math.round(value * 10) / 10) + ' %' : number(value);
-      const bar = field === sort && value > 0 ? '<div aria-hidden="true" class="bar" style="width:' + 100 * value / max + '%"></div>' : '';
-      return '<td class="num">' + display + bar + '</td>';
+      return '<div><dt>' + labels[field] + '</dt><dd>' + display + '</dd></div>';
     }).join('');
-    const history = demo ? '' : '<button type="button" class="btn row-edit" data-video-history="' + esc(key(row)) + '">Historique</button>';
-    const published = row.publie_le ? fullDate.format(new Date(publicationDate.format(row.publie_le * 1000))) : '—';
-    return '<tr><td>' + esc(row.titre) + '<br><span class="sub">Publication · ' + published + '</span></td><td>' + accountLabel(row.compte) + '</td>' + cols + '<td>' + fullDate.format(new Date(row.date)) + '</td><td>' + history + '</td></tr>';
-  }).join('') || '<tr><td colspan="11">Aucune vidéo à afficher.</td></tr>';
+    const history = demo ? '' : '<button type="button" class="btn row-edit" data-video-history="' + esc(key(row)) + '">Historique vidéo</button>';
+    const date = row.publie_le ? publicationDate.format(row.publie_le * 1000) : '';
+    const published = date ? '<time datetime="' + date + '">' + fullDate.format(new Date(date)) + '</time>' : '<span>Date inconnue</span>';
+    const link = row.source === 'tiktok' && /^\d+$/.test(row.id_video) ? '<a target="_blank" rel="noopener" href="https://www.tiktok.com/@' +
+      encodeURIComponent(row.compte) + '/video/' + row.id_video + '">Voir sur TikTok <span aria-hidden="true">↗</span></a>' : '';
+    const mainMetrics = ['vues', 'gain24h', 'jaime'];
+    const detailMetrics = ['commentaires', 'partages', 'favoris', 'engagement'];
+    if (detailMetrics.includes(sort)) {
+      mainMetrics[2] = sort;
+      detailMetrics[detailMetrics.indexOf(sort)] = 'jaime';
+    }
+    return '<li class="video-card"><div class="video-meta">' + accountLabel(row.compte, '@') + published +
+      '</div><h3>' + esc(row.titre) + '</h3><dl class="video-metrics">' + metrics(mainMetrics) +
+      '</dl><details class="video-detail"><summary>Plus de chiffres</summary><dl class="video-metrics">' + metrics(detailMetrics) +
+      '</dl><p class="sub">Relevé du ' + fullDate.format(new Date(row.date)) + ' · Engagement = interactions disponibles / vues</p></details>' +
+      (history || link ? '<div class="video-card-actions">' + history + link + '</div>' : '') + '</li>';
+  }).join('');
   $('more-videos').hidden = list.length <= videoLimit;
 }
 
@@ -240,7 +253,7 @@ function draw(rows = dataset(), period = statsPeriod(rows)) {
   const visible = active.filter(profile => profile && (!demo || account || defaults.includes(profile)));
   const groups = visible.map(({name,color}) => ({
     name,
-    color,
+    color:'#' + color.slice(1).match(/.{2}/g).map(channel => Math.round(parseInt(channel, 16) * .63).toString(16).padStart(2, '0')).join(''),
     rows:rows.filter(row => row.type === 'compte' && row.compte === name && row.date >= period.first && row.date <= period.last && row[field] != null)
   }));
   $('chart-note').textContent = 'Relevés du ' + fullDate.format(new Date(period.first)) + ' au ' + fullDate.format(new Date(period.last));
@@ -266,8 +279,8 @@ function draw(rows = dataset(), period = statsPeriod(rows)) {
   const x = t => span ? left + (t - first) / span * (right - left) : (left + right) / 2;
   const y = v => bottom - v / (4 * step) * (bottom - top);
   ctx.font = '12px system-ui';
-  ctx.fillStyle = '#aaaabc';
-  ctx.strokeStyle = '#313340';
+  ctx.fillStyle = '#625e73';
+  ctx.strokeStyle = '#e6e2eb';
   ctx.textAlign = 'right';
   for (let i = 0; i <= 4; i++) {
     const height = y(i * step);
@@ -318,18 +331,13 @@ function draw(rows = dataset(), period = statsPeriod(rows)) {
 
 function render() {
   const rows = dataset(), period = statsPeriod(rows);
-  const profile = profileFor(account);
-  $('account-intro').classList.toggle('account-intro', Boolean(profile));
-  $('account-intro').style.setProperty('--account', profile?.color || '');
-  $('profile-handle').textContent = profile ? '@' + profile.name : '';
-  $('profile-handle').hidden = !profile;
-  $('page-title').textContent = account || 'Vue d’ensemble';
+  $('page-title').textContent = account ? '@' + account : 'Vue d’ensemble';
   const tracked = rows.filter(row => row.type === 'compte' && row.source === 'tiktok');
   $('subtitle').textContent = account && tracked.length ? coverage(tracked.at(-1)) + '.' :
-    account ? 'Relevés du compte et performances par vidéo.' : 'Compare les performances de tes comptes TikTok.';
+    account ? 'Relevés et performances des vidéos.' : 'Les chiffres de tes comptes TikTok au même endroit.';
   if ($('accounts').childElementCount !== profiles.length + 1) {
     $('accounts').innerHTML = [{ name:'', color:'#ac98ff', initials:'▦' }, ...profiles].map(({name,color,initials}) =>
-      '<button class="account" data-account="' + esc(name) + '"><span aria-hidden="true" class="avatar" style="color:' + color + '">' + esc(initials) + '</span><span>' + esc(name || 'Vue d’ensemble') + '</span></button>').join('');
+      '<button class="account" data-account="' + esc(name) + '"><span aria-hidden="true" class="avatar" style="color:' + color + '">' + esc(initials) + '</span><span>' + esc(name || 'Tous les comptes') + '</span></button>').join('');
   }
   $('accounts').querySelectorAll('[data-account]').forEach(button => button.setAttribute('aria-pressed', button.dataset.account === account));
   $('account-strip').hidden = Boolean(account);
@@ -341,8 +349,8 @@ function render() {
     return '<button class="account-tile" data-account="' + esc(name) + '" style="--account:' + color + '"><strong>@' + esc(name) + '</strong><small>' + (summary || 'Aucun total relevé') + '</small></button>';
   }).join('');
   document.querySelectorAll('[data-range]').forEach(button => button.setAttribute('aria-pressed', Number(button.dataset.range) === range));
-  $('demo-message').textContent = demo ? '◇  Mode démo · Les chiffres affichés sont fictifs.' : tracked.length ?
-    '◈  Source TikTok · Dernier relevé le ' + fullDate.format(new Date(tracked.at(-1).date)) : '◈  Données réelles · Saisie et import dans ce navigateur.';
+  $('demo-message').textContent = demo ? 'Mode démo · Chiffres fictifs' : tracked.length ?
+    'Dernier relevé TikTok le ' + fullDate.format(new Date(tracked.at(-1).date)) : 'Relevés enregistrés dans ce navigateur';
   $('demo-toggle').textContent = demo ? 'Mes données' : 'Voir la démo';
   $('export').disabled = !saved.length;
   $('stats').innerHTML = statistics(rows, period);
@@ -525,7 +533,8 @@ $('chart-metric').innerHTML = totals.map(field => option(field, labels[field])).
 $('video-sort').innerHTML = option('publie_le', 'Plus récentes d’abord') + [...videoFields,'engagement'].map(field => option(field, 'Par ' + labels[field].toLowerCase())).join('');
 function selectAccount(name) {
   account = name;
-  historyLimit = videoLimit = 8;
+  historyLimit = 8;
+  videoLimit = initialVideoLimit;
   render();
 }
 for (const id of ['accounts','account-strip']) $(id).addEventListener('click', event => {
@@ -540,9 +549,12 @@ $('ranges').addEventListener('click', event => {
   render();
 });
 $('chart-metric').addEventListener('change', () => draw());
-$('video-sort').addEventListener('change', () => { videoLimit = 8; renderVideos(dataset()); });
-$('video-source').addEventListener('change', () => { videoLimit = 8; renderVideos(dataset()); });
-$('video-period').addEventListener('change', () => { videoLimit = 8; renderVideos(dataset()); });
+for (const id of ['video-sort','video-source','video-period','video-search']) {
+  $(id).addEventListener(id === 'video-search' ? 'input' : 'change', () => {
+    videoLimit = initialVideoLimit;
+    renderVideos(dataset());
+  });
+}
 $('more').addEventListener('click', () => { historyLimit += 20; const rows = dataset(); renderHistory(rows, statsPeriod(rows)); });
 $('more-videos').addEventListener('click', () => { videoLimit += 20; renderVideos(dataset()); });
 $('demo-toggle').addEventListener('click', () => {
@@ -551,6 +563,15 @@ $('demo-toggle').addEventListener('click', () => {
 });
 $('add').addEventListener('click', () => openEntry('compte'));
 $('add-video').addEventListener('click', () => openEntry('video'));
+const toolMenu = $('tool-menu');
+toolMenu.addEventListener('click', event => { if (event.target.closest('button')) toolMenu.open = false; });
+document.addEventListener('click', event => { if (!toolMenu.contains(event.target)) toolMenu.open = false; });
+toolMenu.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && toolMenu.open) {
+    toolMenu.open = false;
+    toolMenu.querySelector('summary').focus();
+  }
+});
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
 document.addEventListener('click', event => {
   const button = event.target.closest('[data-edit],[data-video-history]');
