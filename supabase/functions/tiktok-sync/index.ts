@@ -14,6 +14,7 @@ const statesTable = 'studio_tiktok_states';
 const sharedAccountTable = 'studio_shared_account';
 const sharedAuthUrl = 'https://kzdvpbbjvjbxnsamdnao.supabase.co/auth/v1/user';
 const sharedAuthKey = env('STUDIO_SHARED_AUTH_KEY');
+const inviteMarker = '@mes-apps-invite';
 const accessHeaders = {
   'Access-Control-Allow-Origin': app.origin,
   'Access-Control-Allow-Headers': 'authorization, content-type',
@@ -69,6 +70,33 @@ async function canReadSharedAccount(authorization: string) {
   if (!id) return false;
   const [owner] = await db(sharedAccountTable, { select:'user_id', slot:'eq.true' });
   return owner?.user_id === id;
+}
+
+async function bindSharedAccount(user_id: string) {
+  await db(sharedAccountTable, { on_conflict:'slot' }, 'POST', { user_id }, 'resolution=ignore-duplicates,return=minimal');
+  const [owner] = await db(sharedAccountTable, { select:'user_id', slot:'eq.true' });
+  return owner?.user_id === user_id ? json({ linked:true }) : json({ error:'Studio Stats est déjà associé à un autre compte.' },409);
+}
+
+async function createInvite() {
+  await db(statesTable, { username:'eq.' + inviteMarker }, 'DELETE');
+  const token = crypto.randomUUID() + crypto.randomUUID();
+  await db(statesTable, {}, 'POST', { digest:await stateId('mes-apps:' + token), username:inviteMarker, expires_at:inSeconds(1800) });
+  const link = new URL(app);
+  link.hash = new URLSearchParams({ association:token }).toString();
+  return json({ link:link.href });
+}
+
+async function claimInvite(request: Request, authorization: string) {
+  const user_id = authorization.startsWith('Bearer ') && await sharedUserId(authorization.slice(7));
+  if (!user_id) return json({ error:'Connecte-toi à ton compte Mes Apps.' },403);
+  const { invitation } = await request.json();
+  if (typeof invitation !== 'string' || !/^[a-f0-9-]{72}$/.test(invitation)) return json({ error:'Lien d’association invalide.' },400);
+  const [state] = await db(statesTable, {
+    digest:'eq.' + await stateId('mes-apps:' + invitation), username:'eq.' + inviteMarker, expires_at:'gt.' + new Date().toISOString(),
+  }, 'DELETE');
+  if (!state) return json({ error:'Ce lien a expiré ou a déjà été utilisé.' },410);
+  return bindSharedAccount(user_id);
 }
 
 async function db(table: string, query: Record<string,string> = {}, method = 'GET', body?: unknown, prefer = 'return=representation') {
@@ -195,17 +223,17 @@ Deno.serve(async request => {
   const admin = await equal(authorization, 'Bearer ' + secret);
   const read = request.method === 'GET' && url.pathname.endsWith('/records');
   try {
+    if (request.method === 'POST' && url.pathname.endsWith('/sso/claim')) return await claimInvite(request, authorization);
     if (!admin && !(read && (await validDeviceToken(authorization) ||
       authorization.startsWith('Bearer ') && await canReadSharedAccount(authorization)))) {
       return json({ error:'Accès de synchronisation invalide ou expiré.' },401);
     }
+    if (request.method === 'POST' && url.pathname.endsWith('/sso/invite')) return await createInvite();
     if (request.method === 'POST' && url.pathname.endsWith('/sso')) {
       const { accessToken } = await request.json();
       const user_id = await sharedUserId(accessToken);
       if (!user_id) return json({ error:'Connecte-toi à ton compte Mes Apps.' },403);
-      await db(sharedAccountTable, { on_conflict:'slot' }, 'POST', { user_id }, 'resolution=ignore-duplicates,return=minimal');
-      const [owner] = await db(sharedAccountTable, { select:'user_id', slot:'eq.true' });
-      return owner?.user_id === user_id ? json({ linked:true }) : json({ error:'Studio Stats est déjà associé à un autre compte.' },409);
+      return await bindSharedAccount(user_id);
     }
     if (request.method === 'POST' && url.pathname.endsWith('/device')) return json(await newDeviceToken());
     if (request.method === 'POST' && url.pathname.endsWith('/connect')) {

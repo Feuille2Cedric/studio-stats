@@ -602,6 +602,7 @@ let deviceToken = null;
 let syncSession;
 let sharedSession = null;
 let sharedAccess = null;
+let sharedInvite = new URLSearchParams(location.hash.slice(1)).get('association');
 const authConfig = window.PERSONAL_SYNC_CONFIG;
 const sharedAuth = authConfig && window.supabase?.createClient(authConfig.url, authConfig.key, {
   auth:{ storageKey:'personal-app-auth', persistSession:true, autoRefreshToken:true, detectSessionInUrl:false },
@@ -613,7 +614,7 @@ if (!syncSession && deviceToken) syncSession = { deviceToken };
 function updateSyncControls() {
   const admin = Boolean(syncSession?.secret);
   const readsOnly = Boolean(syncSession?.deviceToken || sharedAccess);
-  const manage = admin || syncManaging || !sharedAuth;
+  const manage = !sharedInvite && (admin || syncManaging || !sharedAuth);
   const needsKey = !admin && manage;
   syncForm.elements.secret.required = needsKey;
   $('sync-secret-field').hidden = $('sync-key-help').hidden = !needsKey;
@@ -621,16 +622,19 @@ function updateSyncControls() {
   syncForm.querySelector('label[for="sync-account"]').hidden = !manage;
   $('sync-device-info').hidden = $('sync-forget').hidden = !deviceToken;
   $('sync-shared-info').hidden = !sharedSession;
-  $('sync-shared-info').textContent = sharedAccess ? 'Connecté avec ton compte Mes Apps.' :
-    sharedAccess === false ? 'Ce compte Mes Apps doit être associé à Studio Stats la première fois.' : 'Vérification de la connexion Mes Apps…';
+  $('sync-shared-info').textContent = sharedAccess ? 'Connecté avec ton compte Mes Apps.' : sharedInvite && sharedSession ?
+    'Ce lien associera Studio Stats au compte Mes Apps ' + sharedSession.email + '.' :
+    sharedAccess === false ? 'La première association nécessite un lien d’activation.' : 'Vérification de la connexion Mes Apps…';
   $('sync-shared-sign-in').hidden = !sharedAuth || Boolean(sharedSession);
-  $('sync-manage').hidden = manage;
+  $('sync-manage').hidden = manage || Boolean(sharedInvite);
   $('sync-manage').textContent = !readsOnly && !sharedSession ? 'J’ai une clé de synchronisation' : 'Administrer les comptes';
   $('sync-remember').hidden = !manage || Boolean(deviceToken);
   $('sync-link').hidden = !manage || !sharedSession || sharedAccess === true;
+  $('sync-invite').hidden = !manage || sharedAccess === true;
+  $('sync-claim').hidden = !sharedInvite || !sharedSession;
   $('sync-refresh').hidden = !manage && !readsOnly;
   $('sync-refresh').textContent = readsOnly && !syncManaging ? 'Charger les relevés' : 'Actualiser les relevés';
-  for (const id of ['sync-connect','sync-refresh','sync-remember','sync-forget','sync-manage','sync-link']) $(id).disabled = syncBusy;
+  for (const id of ['sync-connect','sync-refresh','sync-remember','sync-forget','sync-manage','sync-link','sync-invite','sync-claim']) $(id).disabled = syncBusy;
 }
 
 function chooseSyncAccount(preferred) {
@@ -742,6 +746,7 @@ async function refreshSync(session, runPath = '') {
 }
 
 function refreshAutomatically(runPath = '') {
+  if (sharedInvite) return;
   const session = syncSession?.secret ? syncSession :
     (sharedSession && sharedAccess !== false ? sharedSession : syncSession);
   if (!session || syncBusy || document.hidden && !runPath) return;
@@ -751,8 +756,10 @@ function refreshAutomatically(runPath = '') {
   refreshSync(session, runPath).then(() => {
     if (session.secret) saveSyncSession(session);
   }).catch(error => {
-    syncStatus.textContent = error.message;
-    $('sync-read-status').textContent = 'Vérification indisponible · Derniers relevés conservés.';
+    const needsLink = session === sharedSession && sharedAccess === false;
+    syncStatus.textContent = needsLink ? '' : error.message;
+    $('sync-read-status').textContent = needsLink ? 'Compte Mes Apps à associer dans Synchronisation.' :
+      'Vérification indisponible · Derniers relevés conservés.';
     $('sync-read-status').hidden = false;
   }).finally(() => {
     syncBusy = false;
@@ -767,7 +774,7 @@ function refreshAutomatically(runPath = '') {
 sharedAuth?.onAuthStateChange((_, session) => {
   const accessToken = session?.access_token;
   if (accessToken === sharedSession?.accessToken) return;
-  sharedSession = accessToken ? { accessToken } : null;
+  sharedSession = accessToken ? { accessToken, email:session.user?.email || 'actuellement connecté' } : null;
   sharedAccess = null;
   lastSyncAttempt = 0;
   updateSyncControls();
@@ -781,6 +788,23 @@ $('sync-open').addEventListener('click', () => {
   if (!$('sync-dialog').open) $('sync-dialog').showModal();
 });
 $('sync-account').addEventListener('change', updateSyncAccount);
+$('sync-claim').addEventListener('click', async () => {
+  if (syncBusy || !sharedSession || !sharedInvite) return;
+  syncBusy = true;
+  updateSyncControls();
+  syncStatus.textContent = 'Association en cours…';
+  try {
+    await syncRequest(sharedSession, '/sso/claim', { invitation:sharedInvite });
+    sharedInvite = null;
+    history.replaceState(null, '', location.pathname + location.search + '#synchronisation');
+    await refreshSync(sharedSession);
+    syncStatus.textContent = 'Compte Mes Apps associé. Tes relevés sont disponibles.';
+  } catch (error) { syncStatus.textContent = error.message; }
+  finally {
+    syncBusy = false;
+    updateSyncControls();
+  }
+});
 $('sync-manage').addEventListener('click', () => {
   syncManaging = true;
   updateSyncControls();
@@ -805,7 +829,13 @@ syncForm.addEventListener('submit', async event => {
     const secret = syncSession?.secret || syncForm.elements.secret.value.trim();
     const session = secret.length >= 32 ? { secret } : syncSession || (sharedAccess && sharedSession);
     if (!session || action !== 'refresh' && !session.secret) throw new Error('Saisis la clé de synchronisation de Studio Stats.');
-    if (action === 'link') {
+    if (action === 'invite') {
+      const { link } = await syncRequest(session, '/sso/invite', {});
+      $('sync-invite-link').value = link;
+      $('sync-invite-result').hidden = false;
+      syncStatus.textContent = '';
+      $('sync-invite-link').select();
+    } else if (action === 'link') {
       if (!sharedSession) throw new Error('Connecte-toi à ton compte Mes Apps.');
       await syncRequest(session, '/sso', { accessToken:sharedSession.accessToken });
       await refreshSync(sharedSession);
@@ -860,7 +890,7 @@ if (tiktokResult && tiktokResult !== 'ok') {
   })[tiktokResult] || 'La connexion TikTok n’a pas abouti.';
   $('sync-open').click();
 } else {
-  if (tiktokResult === 'ok' || resultUrl.hash === '#synchronisation') $('sync-open').click();
+  if (tiktokResult === 'ok' || resultUrl.hash === '#synchronisation' || sharedInvite) $('sync-open').click();
   if (syncSession) {
     const first = tiktokResult === 'ok';
     if (first) syncStatus.textContent = 'Autorisation reçue. Premier relevé en cours…';

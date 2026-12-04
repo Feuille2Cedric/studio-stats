@@ -89,6 +89,8 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
     <h2 id="sync-title">Synchronisation TikTok</h2><p>Supabase collecte les chiffres toutes les heures.</p>
     <p id="sync-shared-info" class="sync-help" hidden></p>
     <p id="sync-shared-sign-in" class="sync-help" hidden><a href="https://feuille2cedric.github.io/mes-apps/">Se connecter dans Mes Apps</a>, puis reviens ici avec le même navigateur.</p>
+    <button class="btn primary" type="button" id="sync-claim" hidden>Confirmer l’association avec Mes Apps</button>
+    <div id="sync-invite-result" hidden><label>Lien d’activation valable 30 minutes <input id="sync-invite-link" type="url" readonly></label></div>
     <div class="fields" id="sync-secret-field">
       <label>Clé de synchronisation <input name="secret" type="password" minlength="32" autocomplete="off" required></label>
     </div>
@@ -103,6 +105,7 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
       <button type="button" class="btn" id="sync-manage" hidden>Administrer les comptes</button>
       <button type="button" class="btn" id="sync-forget" hidden>Oublier cet appareil</button>
       <button class="btn" id="sync-link" type="submit" value="link" hidden>Associer mon compte Mes Apps</button>
+      <button class="btn" id="sync-invite" type="submit" value="invite" hidden>Créer un lien d’activation</button>
       <button class="btn" id="sync-remember" type="submit" value="remember">Se souvenir de cet appareil</button>
       <button type="button" class="btn" data-close>Fermer</button><button class="btn" id="sync-refresh" type="submit" value="refresh">Actualiser les relevés</button><button class="btn primary" id="sync-connect" type="submit" value="connect">Autoriser sur TikTok</button>
     </div>
@@ -150,6 +153,6 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
 <div id="toast" class="toast" role="status" hidden></div>
 <script src="auth/supabase.js"></script>
 <script src="auth/config.js"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
