@@ -4,7 +4,7 @@
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
-select cron.schedule('studio-tiktok-releves', '15 * * * *', $job$
+select cron.schedule('studio-tiktok-releves', '*/10 * * * *', $job$
   select net.http_post(
     url := endpoint.decrypted_secret || '/run?force=1',
     headers := jsonb_build_object(
