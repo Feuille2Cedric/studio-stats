@@ -7,17 +7,18 @@ let profiles = [...defaults];
 const labels = { vues: 'Vues', abonnes: 'Abonnés', jaime: 'J’aime', videos: 'Vidéos', gain24h: 'Vues en 24 h', partages: 'Partages', commentaires: 'Commentaires', favoris: 'Favoris', engagement: 'Engagement' };
 const totals = ['vues', 'abonnes', 'jaime', 'videos', 'gain24h', 'partages'];
 const videoFields = ['vues', 'gain24h', 'jaime', 'commentaires', 'partages', 'favoris'];
-const csvFields = ['type', 'compte', 'date', 'id_video', 'titre', 'abonnes', 'vues', 'jaime', 'videos', 'gain24h', 'commentaires', 'partages', 'favoris'];
+const csvFields = ['type', 'compte', 'date', 'id_video', 'titre', 'abonnes', 'vues', 'jaime', 'videos', 'gain24h', 'commentaires', 'partages', 'favoris', 'publie_le'];
 const storeKey = 'studio-stats-v1';
 const format = new Intl.NumberFormat('fr-FR');
 const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
 const humanDate = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const fullDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeZone: 'UTC' });
+const publicationDate = new Intl.DateTimeFormat('fr-CA', { timeZone:'Europe/Paris', year:'numeric', month:'2-digit', day:'2-digit' });
 const number = value => value == null ? '—' : format.format(value);
 const esc = value => String(value).replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 const day = 86400000;
 const iso = value => new Date(value).toISOString().slice(0, 10);
-const today = () => new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const today = () => publicationDate.format(new Date());
 const key = row => JSON.stringify([row.type, row.compte, row.date, row.id_video || '']);
 const byDate = (a, b) => a.date.localeCompare(b.date);
 const option = (value, label) => '<option value="' + esc(value) + '">' + esc(label) + '</option>';
@@ -56,7 +57,8 @@ defaults.forEach(({ name:compte }, i) => {
   }
   demoNames[i].forEach((titre, v) => {
     const vues = (3 - v) * (i ? 1100 : 3600) + v * 129;
-    demoRows.push({ type:'video', compte, titre, id_video:String(v + 1), date:today(), vues, gain24h:Math.round(vues / 9), jaime:Math.round(vues * .075), commentaires:19 - v * 5, partages:46 - v * 11, favoris:38 - v * 9 });
+    const publie_le = Math.floor((Date.parse(today()) - [50, 12, 2][v] * day) / 1000);
+    demoRows.push({ type:'video', compte, titre, id_video:String(v + 1), date:today(), publie_le, vues, gain24h:Math.round(vues / 9), jaime:Math.round(vues * .075), commentaires:19 - v * 5, partages:46 - v * 11, favoris:38 - v * 9 });
   });
 });
 
@@ -198,16 +200,24 @@ function renderVideos(rows) {
   const byVideo = new Map();
   selected.forEach(row => {
     const id = JSON.stringify([row.compte, row.id_video]);
-    byVideo.set(id, { ...row, engagement:engagement(row) });
+    byVideo.set(id, { ...row, publie_le:row.publie_le ?? byVideo.get(id)?.publie_le, engagement:engagement(row) });
   });
   const sort = $('video-sort').value;
-  const list = [...byVideo.values()].sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1));
+  const period = $('video-period').value;
+  const cutoff = iso(Date.parse(today()) - 29 * day);
+  const list = [...byVideo.values()].filter(row => {
+    if (period === 'all') return true;
+    if (period === 'undated') return !row.publie_le;
+    if (!row.publie_le) return false;
+    const recent = publicationDate.format(row.publie_le * 1000) >= cutoff;
+    return period === 'recent' ? recent : !recent;
+  }).sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1) || (b.publie_le ?? 0) - (a.publie_le ?? 0) || byDate(b, a));
   const max = list[0]?.[sort] || 1;
   const mixed = selected.some(row => row.source !== 'tiktok');
   const description = manual ? 'Saisies et imports CSV' :
     latestSync.size ? (mixed ? 'Relevés TikTok et vidéos des comptes non synchronisés' : 'Dernier relevé TikTok') : 'Dernier relevé de chaque vidéo';
   $('videos-note').textContent = list.length ? number(list.length) + ' vidéos · ' + description + '. * Interactions disponibles divisées par les vues.' :
-    (manual ? 'Aucune vidéo saisie ou importée pour cette sélection.' : 'Ajoute un relevé vidéo ou importe le tableau de tes plans.');
+    (byVideo.size ? 'Aucune vidéo dans cette période. Utilise le filtre pour consulter les autres vidéos.' : 'Ajoute un relevé vidéo ou importe le tableau de tes plans.');
   document.querySelector('.video-edit-head').textContent = demo ? '' : 'Action';
   $('video-rows').innerHTML = list.slice(0, videoLimit).map(row => {
     const cols = [...videoFields,'engagement'].map(field => {
@@ -217,8 +227,9 @@ function renderVideos(rows) {
       return '<td class="num">' + display + bar + '</td>';
     }).join('');
     const history = demo ? '' : '<button type="button" class="btn row-edit" data-video-history="' + esc(key(row)) + '">Historique</button>';
-    return '<tr><td>' + esc(row.titre) + '</td><td>' + accountLabel(row.compte) + '</td>' + cols + '<td>' + fullDate.format(new Date(row.date)) + '</td><td>' + history + '</td></tr>';
-  }).join('') || '<tr><td colspan="11">Aucune vidéo enregistrée.</td></tr>';
+    const published = row.publie_le ? fullDate.format(new Date(publicationDate.format(row.publie_le * 1000))) : '—';
+    return '<tr><td>' + esc(row.titre) + '<br><span class="sub">Publication · ' + published + '</span></td><td>' + accountLabel(row.compte) + '</td>' + cols + '<td>' + fullDate.format(new Date(row.date)) + '</td><td>' + history + '</td></tr>';
+  }).join('') || '<tr><td colspan="11">Aucune vidéo à afficher.</td></tr>';
   $('more-videos').hidden = list.length <= videoLimit;
 }
 
@@ -354,6 +365,8 @@ function validated(input, line = '') {
     row.titre = String(input.titre || '').trim();
     row.id_video = String(input.id_video || '').trim();
     if (!row.titre || row.titre.length > 160 || !row.id_video || row.id_video.length > 100) fail('Renseigne un titre et un identifiant vidéo valides.');
+    const published = input.publication ? Date.parse(input.publication) / 1000 : Number(input.publie_le);
+    if (Number.isSafeInteger(published) && published > 0 && published <= Math.floor(Date.now() / 1000)) row.publie_le = published;
   }
   for (const field of fields) {
     const value = String(input[field] ?? '').replace(/[\s\u202f\u00a0]/g, '');
@@ -435,6 +448,10 @@ function openEntry(type, row) {
   form.elements.compte.value = row?.compte || account || defaults[0].name;
   form.elements.date.max = today();
   form.elements.date.value = row?.date || today();
+  if (isVideo) {
+    form.elements.publication.max = today();
+    form.elements.publication.value = row?.publie_le ? publicationDate.format(row.publie_le * 1000) : '';
+  }
   if (row) for (const [field, value] of Object.entries(row)) {
     if (form.elements.namedItem(field)) form.elements.namedItem(field).value = value;
   }
@@ -460,6 +477,7 @@ $('video-repeat').addEventListener('click', () => {
   openEntry('video');
   const form = $('video-form');
   for (const field of ['compte','id_video','titre']) form.elements[field].value = currentVideo[field];
+  if (currentVideo.publie_le) form.elements.publication.value = publicationDate.format(currentVideo.publie_le * 1000);
 });
 
 for (const [formId, type, dialogId, errorId] of [['entry-form','compte','entry','entry-error'], ['video-form','video','video-dialog','video-error']]) {
@@ -504,7 +522,7 @@ $('account-form').addEventListener('submit', event => {
 });
 $('ranges').innerHTML = [[7,'7 j'],[30,'30 j'],[90,'90 j'],[0,'Tout']].map(([value,label]) => '<button data-range="' + value + '">' + label + '</button>').join('');
 $('chart-metric').innerHTML = totals.map(field => option(field, labels[field])).join('');
-$('video-sort').innerHTML = [...videoFields,'engagement'].map(field => option(field, 'Par ' + labels[field].toLowerCase())).join('');
+$('video-sort').innerHTML = option('publie_le', 'Plus récentes d’abord') + [...videoFields,'engagement'].map(field => option(field, 'Par ' + labels[field].toLowerCase())).join('');
 function selectAccount(name) {
   account = name;
   historyLimit = videoLimit = 8;
@@ -524,6 +542,7 @@ $('ranges').addEventListener('click', event => {
 $('chart-metric').addEventListener('change', () => draw());
 $('video-sort').addEventListener('change', () => { videoLimit = 8; renderVideos(dataset()); });
 $('video-source').addEventListener('change', () => { videoLimit = 8; renderVideos(dataset()); });
+$('video-period').addEventListener('change', () => { videoLimit = 8; renderVideos(dataset()); });
 $('more').addEventListener('click', () => { historyLimit += 20; const rows = dataset(); renderHistory(rows, statsPeriod(rows)); });
 $('more-videos').addEventListener('click', () => { videoLimit += 20; renderVideos(dataset()); });
 $('demo-toggle').addEventListener('click', () => {
@@ -581,24 +600,37 @@ let syncBusy = false;
 let syncManaging = false;
 let deviceToken = null;
 let syncSession;
+let sharedSession = null;
+let sharedAccess = null;
+const authConfig = window.PERSONAL_SYNC_CONFIG;
+const sharedAuth = authConfig && window.supabase?.createClient(authConfig.url, authConfig.key, {
+  auth:{ storageKey:'personal-app-auth', persistSession:true, autoRefreshToken:true, detectSessionInUrl:false },
+}).auth;
 try { syncSession = JSON.parse(sessionStorage.getItem(syncSessionKey) || 'null'); } catch { syncSession = null; }
 try { deviceToken = localStorage.getItem(syncDeviceKey); } catch { /* The browser may block persistent storage. */ }
 if (!syncSession && deviceToken) syncSession = { deviceToken };
 
 function updateSyncControls() {
   const admin = Boolean(syncSession?.secret);
-  const readsOnly = Boolean(syncSession?.deviceToken);
-  const needsKey = !admin && (!readsOnly || syncManaging);
+  const readsOnly = Boolean(syncSession?.deviceToken || sharedAccess);
+  const manage = admin || syncManaging || !sharedAuth;
+  const needsKey = !admin && manage;
   syncForm.elements.secret.required = needsKey;
   $('sync-secret-field').hidden = $('sync-key-help').hidden = !needsKey;
-  const manage = !readsOnly || syncManaging;
   for (const id of ['sync-account','sync-expected','sync-connect']) $(id).hidden = !manage;
   syncForm.querySelector('label[for="sync-account"]').hidden = !manage;
   $('sync-device-info').hidden = $('sync-forget').hidden = !deviceToken;
-  $('sync-manage').hidden = !readsOnly || syncManaging;
-  $('sync-remember').hidden = Boolean(deviceToken);
+  $('sync-shared-info').hidden = !sharedSession;
+  $('sync-shared-info').textContent = sharedAccess ? 'Connecté avec ton compte Mes Apps.' :
+    sharedAccess === false ? 'Ce compte Mes Apps doit être associé à Studio Stats la première fois.' : 'Vérification de la connexion Mes Apps…';
+  $('sync-shared-sign-in').hidden = !sharedAuth || Boolean(sharedSession);
+  $('sync-manage').hidden = manage;
+  $('sync-manage').textContent = !readsOnly && !sharedSession ? 'J’ai une clé de synchronisation' : 'Administrer les comptes';
+  $('sync-remember').hidden = !manage || Boolean(deviceToken);
+  $('sync-link').hidden = !manage || !sharedSession || sharedAccess === true;
+  $('sync-refresh').hidden = !manage && !readsOnly;
   $('sync-refresh').textContent = readsOnly && !syncManaging ? 'Charger les relevés' : 'Actualiser les relevés';
-  for (const id of ['sync-connect','sync-refresh','sync-remember','sync-forget','sync-manage']) $(id).disabled = syncBusy;
+  for (const id of ['sync-connect','sync-refresh','sync-remember','sync-forget','sync-manage','sync-link']) $(id).disabled = syncBusy;
 }
 
 function chooseSyncAccount(preferred) {
@@ -628,7 +660,7 @@ function renderSyncProfiles() {
 }
 
 function saveSyncSession(session) {
-  if (session.secret) sessionStorage.setItem(syncSessionKey, JSON.stringify(session));
+  if (session?.secret) sessionStorage.setItem(syncSessionKey, JSON.stringify(session));
   else sessionStorage.removeItem(syncSessionKey);
   syncSession = session;
   syncManaging = false;
@@ -637,12 +669,13 @@ function saveSyncSession(session) {
 }
 
 async function syncRequest(session, path, body) {
-  const headers = { Authorization:'Bearer ' + (session.secret || session.deviceToken) };
+  const headers = { Authorization:'Bearer ' + (session.secret || session.deviceToken || session.accessToken) };
   if (body) headers['Content-Type'] = 'application/json';
   const response = await fetch(syncEndpoint + path, { method:body ? 'POST' : 'GET', headers, body:body ? JSON.stringify(body) : undefined });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {
     if (response.status === 401) {
+      if (session.accessToken && session === sharedSession) sharedAccess = false;
       if (session.deviceToken && session.deviceToken === deviceToken) {
         localStorage.removeItem(syncDeviceKey);
         deviceToken = null;
@@ -664,6 +697,7 @@ async function refreshSync(session, runPath = '') {
   lastSyncAttempt = Date.now();
   if (runPath) await syncRequest(session, runPath, {});
   const data = await syncRequest(session, '/records');
+  if (session === sharedSession) sharedAccess = true;
   const newProfiles = [];
   for (const {username} of data.accounts) {
     if (!validHandle(username) || profiles.some(profile => profile.name.toLowerCase() === username.toLowerCase())) continue;
@@ -708,11 +742,12 @@ async function refreshSync(session, runPath = '') {
 }
 
 function refreshAutomatically(runPath = '') {
-  if (!syncSession || syncBusy || document.hidden && !runPath) return;
+  const session = syncSession?.secret ? syncSession :
+    (sharedSession && sharedAccess !== false ? sharedSession : syncSession);
+  if (!session || syncBusy || document.hidden && !runPath) return;
   if (!runPath && Date.now() - lastSyncAttempt < syncInterval) return;
   syncBusy = true;
   updateSyncControls();
-  const session = syncSession.secret ? { secret:syncSession.secret } : { deviceToken:syncSession.deviceToken };
   refreshSync(session, runPath).then(() => {
     if (session.secret) saveSyncSession(session);
   }).catch(error => {
@@ -722,8 +757,22 @@ function refreshAutomatically(runPath = '') {
   }).finally(() => {
     syncBusy = false;
     updateSyncControls();
+    if (session === sharedSession && sharedAccess === false && syncSession?.deviceToken) {
+      lastSyncAttempt = 0;
+      refreshAutomatically();
+    }
   });
 }
+
+sharedAuth?.onAuthStateChange((_, session) => {
+  const accessToken = session?.access_token;
+  if (accessToken === sharedSession?.accessToken) return;
+  sharedSession = accessToken ? { accessToken } : null;
+  sharedAccess = null;
+  lastSyncAttempt = 0;
+  updateSyncControls();
+  refreshAutomatically();
+});
 
 $('sync-open').addEventListener('click', () => {
   updateSyncControls();
@@ -754,9 +803,15 @@ syncForm.addEventListener('submit', async event => {
   syncStatus.textContent = 'Connexion au serveur…';
   try {
     const secret = syncSession?.secret || syncForm.elements.secret.value.trim();
-    const session = secret.length >= 32 ? { secret } : syncSession;
+    const session = secret.length >= 32 ? { secret } : syncSession || (sharedAccess && sharedSession);
     if (!session || action !== 'refresh' && !session.secret) throw new Error('Saisis la clé de synchronisation de Studio Stats.');
-    if (action === 'remember') {
+    if (action === 'link') {
+      if (!sharedSession) throw new Error('Connecte-toi à ton compte Mes Apps.');
+      await syncRequest(session, '/sso', { accessToken:sharedSession.accessToken });
+      await refreshSync(sharedSession);
+      saveSyncSession(deviceToken ? { deviceToken } : null);
+      syncStatus.textContent = 'Compte Mes Apps associé. Cette connexion fonctionne aussi sur ton téléphone.';
+    } else if (action === 'remember') {
       const { token } = await syncRequest(session, '/device', {});
       if (typeof token !== 'string' || !token.startsWith('studio-read-v1.')) throw new Error('Accès appareil inattendu.');
       await refreshSync({ deviceToken:token });
@@ -774,7 +829,7 @@ syncForm.addEventListener('submit', async event => {
       location.assign(url.href);
     } else {
       await refreshSync(session, session.secret ? '/run?force=1' : '');
-      saveSyncSession(session);
+      if (!session.accessToken) saveSyncSession(session);
     }
   } catch (error) { syncStatus.textContent = error.message; }
   finally {

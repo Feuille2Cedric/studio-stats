@@ -60,7 +60,7 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
         <div class="plot"><canvas id="chart" role="img"></canvas><div class="chart-empty" id="chart-empty" hidden></div><div class="tooltip" id="tooltip" hidden></div></div>
       </section>
       <section class="panel table-panel" aria-labelledby="videos-title">
-        <div class="panel-head"><div><h2 id="videos-title">Classement des vidéos</h2><p id="videos-note"></p></div><div class="actions"><select class="select" id="video-source" aria-label="Source du classement" hidden><option value="tiktok">Dernier relevé TikTok</option><option value="local">Saisies et CSV</option></select><select class="select" id="video-sort" aria-label="Trier les vidéos"></select><button class="btn" id="add-video">+ Relevé vidéo</button></div></div>
+        <div class="panel-head"><div><h2 id="videos-title">Vidéos</h2><p id="videos-note"></p></div><div class="actions"><select class="select" id="video-period" aria-label="Date de publication"><option value="recent">30 derniers jours</option><option value="older">Anciennes vidéos</option><option value="undated">Date inconnue</option><option value="all">Toutes les vidéos</option></select><select class="select" id="video-source" aria-label="Source du classement" hidden><option value="tiktok">Dernier relevé TikTok</option><option value="local">Saisies et CSV</option></select><select class="select" id="video-sort" aria-label="Trier les vidéos"></select><button class="btn" id="add-video">+ Relevé vidéo</button></div></div>
         <div class="table-scroll" tabindex="0" role="region" aria-label="Classement des vidéos">
           <table><thead><tr><th scope="col">Vidéo</th><th scope="col">Compte</th><th scope="col" class="num">Vues</th><th scope="col" class="num">+24 h</th><th scope="col" class="num">J’aime</th><th scope="col" class="num">Commentaires</th><th scope="col" class="num">Partages</th><th scope="col" class="num">Favoris</th><th scope="col" class="num">Engagement*</th><th scope="col">Relevé</th><th scope="col"><span class="video-edit-head"></span></th></tr></thead><tbody id="video-rows"></tbody></table>
         </div><div class="table-foot"><button class="btn" id="more-videos" hidden>Afficher plus</button></div>
@@ -87,6 +87,8 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
 <dialog id="sync-dialog" aria-labelledby="sync-title">
   <form id="sync-form">
     <h2 id="sync-title">Synchronisation TikTok</h2><p>Supabase collecte les chiffres toutes les heures.</p>
+    <p id="sync-shared-info" class="sync-help" hidden></p>
+    <p id="sync-shared-sign-in" class="sync-help" hidden><a href="https://feuille2cedric.github.io/mes-apps/">Se connecter dans Mes Apps</a>, puis reviens ici avec le même navigateur.</p>
     <div class="fields" id="sync-secret-field">
       <label>Clé de synchronisation <input name="secret" type="password" minlength="32" autocomplete="off" required></label>
     </div>
@@ -100,6 +102,7 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
     <div class="dialog-actions">
       <button type="button" class="btn" id="sync-manage" hidden>Administrer les comptes</button>
       <button type="button" class="btn" id="sync-forget" hidden>Oublier cet appareil</button>
+      <button class="btn" id="sync-link" type="submit" value="link" hidden>Associer mon compte Mes Apps</button>
       <button class="btn" id="sync-remember" type="submit" value="remember">Se souvenir de cet appareil</button>
       <button type="button" class="btn" data-close>Fermer</button><button class="btn" id="sync-refresh" type="submit" value="refresh">Actualiser les relevés</button><button class="btn primary" id="sync-connect" type="submit" value="connect">Autoriser sur TikTok</button>
     </div>
@@ -130,6 +133,7 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
     <div class="fields">
       <label>Compte <select name="compte" required></select></label><label>Date du relevé <input name="date" type="date" required></label>
       <label>Titre <input name="titre" maxlength="160" required></label><label>Identifiant vidéo <input name="id_video" maxlength="100" required></label>
+      <label>Date de publication <input name="publication" type="date"></label>
       <label>Vues <input name="vues" type="number" min="0" step="1"></label><label>Vues gagnées en 24 h <input name="gain24h" type="number" min="0" step="1"></label>
       <label>J’aime <input name="jaime" type="number" min="0" step="1"></label><label>Commentaires <input name="commentaires" type="number" min="0" step="1"></label>
       <label>Partages <input name="partages" type="number" min="0" step="1"></label><label>Favoris <input name="favoris" type="number" min="0" step="1"></label>
@@ -144,6 +148,8 @@ dialog{width:min(510px,calc(100% - 24px));max-height:calc(100% - 24px);backgroun
   </form>
 </dialog>
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="app.js?v=8"></script>
+<script src="auth/supabase.js"></script>
+<script src="auth/config.js"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

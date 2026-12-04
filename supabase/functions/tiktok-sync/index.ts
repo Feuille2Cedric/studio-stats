@@ -11,6 +11,9 @@ const scopes = ['user.info.basic','user.info.profile','user.info.stats','video.l
 const accountTable = 'studio_tiktok_accounts';
 const snapshotTable = 'studio_tiktok_snapshots';
 const statesTable = 'studio_tiktok_states';
+const sharedAccountTable = 'studio_shared_account';
+const sharedAuthUrl = 'https://kzdvpbbjvjbxnsamdnao.supabase.co/auth/v1/user';
+const sharedAuthKey = env('STUDIO_SHARED_AUTH_KEY');
 const accessHeaders = {
   'Access-Control-Allow-Origin': app.origin,
   'Access-Control-Allow-Headers': 'authorization, content-type',
@@ -47,6 +50,25 @@ async function newDeviceToken() {
 async function validDeviceToken(header: string) {
   const match = /^Bearer (studio-read-v1\.(\d{10})\.[a-f0-9-]{36})\.([a-f0-9]{64})$/.exec(header);
   return match && Number(match[2]) > Date.now() / 1000 && await equal(match[3], await deviceSignature(match[1]));
+}
+
+async function sharedUserId(token: unknown) {
+  if (!sharedAuthKey || typeof token !== 'string' || token.length > 8192 ||
+    !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) return null;
+  const response = await fetch(sharedAuthUrl, {
+    headers:{ apikey:sharedAuthKey, Authorization:'Bearer ' + token },
+    signal:AbortSignal.timeout(8000),
+  });
+  if (!response.ok) return null;
+  const user = await response.json();
+  return typeof user.id === 'string' && !user.is_anonymous && user.email_confirmed_at ? user.id : null;
+}
+
+async function canReadSharedAccount(authorization: string) {
+  const id = await sharedUserId(authorization.slice(7));
+  if (!id) return false;
+  const [owner] = await db(sharedAccountTable, { select:'user_id', slot:'eq.true' });
+  return owner?.user_id === id;
 }
 
 async function db(table: string, query: Record<string,string> = {}, method = 'GET', body?: unknown, prefer = 'return=representation') {
@@ -172,10 +194,19 @@ Deno.serve(async request => {
   const authorization = request.headers.get('Authorization') || '';
   const admin = await equal(authorization, 'Bearer ' + secret);
   const read = request.method === 'GET' && url.pathname.endsWith('/records');
-  if (!admin && !(read && await validDeviceToken(authorization))) {
-    return json({ error:'Accès de synchronisation invalide ou expiré.' },401);
-  }
   try {
+    if (!admin && !(read && (await validDeviceToken(authorization) ||
+      authorization.startsWith('Bearer ') && await canReadSharedAccount(authorization)))) {
+      return json({ error:'Accès de synchronisation invalide ou expiré.' },401);
+    }
+    if (request.method === 'POST' && url.pathname.endsWith('/sso')) {
+      const { accessToken } = await request.json();
+      const user_id = await sharedUserId(accessToken);
+      if (!user_id) return json({ error:'Connecte-toi à ton compte Mes Apps.' },403);
+      await db(sharedAccountTable, { on_conflict:'slot' }, 'POST', { user_id }, 'resolution=ignore-duplicates,return=minimal');
+      const [owner] = await db(sharedAccountTable, { select:'user_id', slot:'eq.true' });
+      return owner?.user_id === user_id ? json({ linked:true }) : json({ error:'Studio Stats est déjà associé à un autre compte.' },409);
+    }
     if (request.method === 'POST' && url.pathname.endsWith('/device')) return json(await newDeviceToken());
     if (request.method === 'POST' && url.pathname.endsWith('/connect')) {
       const data = await request.json();

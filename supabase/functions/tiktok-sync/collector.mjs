@@ -1,5 +1,5 @@
 const tiktok = 'https://open.tiktokapis.com';
-const videoFields = ['id','title','video_description','view_count','like_count','comment_count','share_count'];
+const videoFields = ['id','title','video_description','create_time','view_count','like_count','comment_count','share_count'];
 const accountFields = ['open_id','username','follower_count','likes_count','video_count'];
 
 export async function exchange(credentials, parameters, request = fetch) {
@@ -60,7 +60,7 @@ export async function collect(user, name, access, date, previousRows, request = 
   const videos = [...byId.values()].map(video => {
     const numbers = metrics(video, { vues:'view_count', jaime:'like_count', commentaires:'comment_count', partages:'share_count' });
     return { type:'video', compte:name, date, id_video:video.id, titre:(video.title?.trim() || video.video_description?.trim() || ('Vidéo ' + video.id)).slice(0,160),
-      ...numbers, ...difference(numbers.vues, previous.get(video.id)?.vues) };
+      ...metrics(video, { publie_le:'create_time' }), ...numbers, ...difference(numbers.vues, previous.get(video.id)?.vues) };
   });
   const sum = field => videos.every(video => video[field] != null) ?
     { [field]:videos.reduce((total, video) => total + video[field], 0) } : {};
